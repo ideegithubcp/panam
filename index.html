@@ -425,6 +425,9 @@ select.inp{cursor:pointer}
           <button class="btn btn-ghost" onclick="exportICS()" title="Download calendar file for Apple Calendar / Google Calendar" style="display:flex;align-items:center;gap:5px">
             📅 Export Calendar
           </button>
+          <button class="btn btn-ghost" id="backup-btn" onclick="openBackupModal()" title="Back up or restore your data">
+            💾 <span id="backup-btn-label">Backup</span>
+          </button>
           <button class="btn btn-ghost" onclick="openShareModal()" style="display:flex;align-items:center;gap:6px">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
             Share
@@ -720,6 +723,12 @@ select.inp{cursor:pointer}
         <button class="btn btn-accent" onclick="showView('dash')">← Back to Dashboard</button>
       </div>
 
+      <div id="restore-banner" class="card hidden" style="padding:14px 16px;border:1px solid var(--accent);background:var(--accent-lite);display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <div style="flex:1;min-width:200px"><b style="font-size:13px">Starting fresh?</b>
+          <div style="font-size:12px;color:var(--muted)">If you've used Panam before, restore your data from a backup file or from GitHub instead of re-entering it.</div></div>
+        <button class="btn btn-accent btn-sm" onclick="openBackupModal()">💾 Restore data</button>
+      </div>
+
       <!-- Cards -->
       <div class="card">
         <div class="card-hdr">
@@ -850,6 +859,52 @@ select.inp{cursor:pointer}
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal('share-modal')">Close</button>
       <button class="btn btn-ghost" id="qr-btn" onclick="toggleQR()">📱 QR Code</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── BACKUP & RESTORE MODAL ── -->
+<div class="overlay" id="backup-modal">
+  <div class="modal" style="width:520px;max-width:95vw;max-height:88vh;overflow-y:auto">
+    <h3>Backup &amp; Restore</h3>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:14px">Panam keeps your data in this browser only. Clearing browsing data, switching browsers, or a new device wipes it — keep a backup.</p>
+
+    <div style="font-size:11px;font-weight:800;letter-spacing:.04em;color:var(--muted);margin-bottom:6px">BACK UP</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+      <button class="btn btn-accent btn-sm" onclick="exportBackup()">⬇ Download backup file</button>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
+        <input type="checkbox" id="bk-cloud-toggle" onchange="toggleCloudBackup(this.checked)"> Auto-backup to a secret GitHub Gist
+      </label>
+    </div>
+    <div id="bk-token-setup" style="display:none;margin-bottom:8px">
+      <p style="font-size:11px;color:var(--muted);margin-bottom:6px">Needs a GitHub token with <b>gist</b> scope (the same kind Live Share uses).
+        <a href="https://github.com/settings/tokens/new?scopes=gist&description=Panam+Backup" target="_blank" style="color:var(--accent)">Create one</a>.</p>
+      <div style="display:flex;gap:8px">
+        <input id="bk-token-input" type="password" placeholder="ghp_xxxxxxxxxxxx" class="inp" style="flex:1;font-family:monospace">
+        <button class="btn btn-accent btn-sm" onclick="saveBackupToken()">Save</button>
+      </div>
+    </div>
+    <div id="bk-status" style="font-size:11px;color:var(--muted);margin-bottom:16px"></div>
+
+    <div style="font-size:11px;font-weight:800;letter-spacing:.04em;color:var(--muted);margin-bottom:6px">RESTORE</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <label class="btn btn-ghost btn-sm" style="cursor:pointer">📄 From backup file
+        <input type="file" accept=".json,application/json" style="display:none" onchange="restoreFromFile(this)">
+      </label>
+      <button class="btn btn-ghost btn-sm" onclick="findCloudBackups()">☁ Find on GitHub</button>
+    </div>
+    <div id="rs-token-setup" style="display:none;margin-bottom:8px">
+      <p style="font-size:11px;color:var(--muted);margin-bottom:6px">Paste a GitHub token with <b>gist</b> scope to search your gists for Panam backups and Live Share data.
+        <a href="https://github.com/settings/tokens/new?scopes=gist&description=Panam+Restore" target="_blank" style="color:var(--accent)">Create one</a>.</p>
+      <div style="display:flex;gap:8px">
+        <input id="rs-token-input" type="password" placeholder="ghp_xxxxxxxxxxxx" class="inp" style="flex:1;font-family:monospace">
+        <button class="btn btn-accent btn-sm" onclick="saveRestoreToken()">Search</button>
+      </div>
+    </div>
+    <div id="rs-results" style="font-size:12px"></div>
+
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('backup-modal')">Close</button>
     </div>
   </div>
 </div>
@@ -1079,7 +1134,10 @@ function save() {
   el.style.color = 'var(--green)';
   setTimeout(()=>{ el.textContent=''; el.style.color=''; }, 2500);
   debouncedLivePush();
+  debouncedCloudBackup();
 }
+// Write state without triggering sync (used for backup bookkeeping fields)
+function persistQuiet(){ try{ localStorage.setItem(KEY, JSON.stringify(st)); }catch(e){} }
 
 let st = load();
 
@@ -2194,7 +2252,7 @@ function renderAIInsightsBlock(){ generateInsights(); }
 // ═══════════════════════════════════════════════════════════════
 //  RENDER ALL
 // ═══════════════════════════════════════════════════════════════
-function renderAll(){ renderCards(); renderBills(); renderAccounts(); updateDashboard(); }
+function renderAll(){ renderCards(); renderBills(); renderAccounts(); updateDashboard(); updateBackupBtn(); }
 
 // ═══════════════════════════════════════════════════════════════
 //  SHARE & VIEWER
@@ -2742,6 +2800,357 @@ function exportICS() {
 }
 
 // ═══════════════════════════════════════════════════════════════
+//  BACKUP & RESTORE
+//  Data lives in localStorage only, so clearing the browser wipes it.
+//  Three safety nets: downloadable backup file, auto-backup of the FULL
+//  state to a separate secret gist, and a rebuild path from the Live Share
+//  gist's revision history (partial data) for users with no backup.
+// ═══════════════════════════════════════════════════════════════
+const GH_BACKUP_DESC = 'Panam Backup';
+const GH_BACKUP_FILE = 'panam-state.json';
+const GH_LIVE_DESC   = 'Panam Live Dashboard';
+const BACKUP_STALE_DAYS = 7;
+
+function requestPersistentStorage() {
+  // Asks the browser not to evict our storage under disk pressure.
+  // (Does NOT survive the user manually clearing site data — that's what backups are for.)
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch(e) {}
+}
+
+function isValidState(s) {
+  return s && typeof s === 'object' && s.setup && typeof s.setup === 'object'
+    && ['cards','bills','cash','invest'].every(k => Array.isArray(s.setup[k]))
+    && s.cycles && typeof s.cycles === 'object';
+}
+function stateCounts(s) {
+  return `${s.setup.cards.length} cards, ${s.setup.bills.length} bills, ${s.setup.cash.length} cash accounts, ` +
+         `${s.setup.invest.length} investment accounts, ${Object.keys(s.cycles).length} cycles`;
+}
+function stateHasData(s) {
+  return s.setup.cards.length + s.setup.bills.length + s.setup.cash.length + s.setup.invest.length > 0;
+}
+function fmtAgo(iso) {
+  if (!iso) return 'never';
+  const d = new Date(iso), mins = Math.round((Date.now() - d) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 1440) return `${Math.round(mins/60)} h ago`;
+  return d.toLocaleDateString([], { month:'short', day:'numeric', year:'numeric' });
+}
+
+function backupIsStale() {
+  if (st.cloudBackup && st.lastCloudBackup) return false;
+  if (!st.lastFileBackup) return true;
+  return (Date.now() - new Date(st.lastFileBackup)) / 86400000 > BACKUP_STALE_DAYS;
+}
+function updateBackupBtn() {
+  const btn = document.getElementById('backup-btn'), lbl = document.getElementById('backup-btn-label');
+  if (btn && lbl) {
+    const warn = stateHasData(st) && backupIsStale();
+    lbl.textContent = warn ? 'Backup ⚠' : 'Backup';
+    btn.style.color = warn ? 'var(--red)' : '';
+    btn.style.borderColor = warn ? 'var(--red)' : '';
+    btn.title = warn ? `No recent backup — your data exists only in this browser`
+      : `Last backup: ${fmtAgo(st.cloudBackup ? st.lastCloudBackup : st.lastFileBackup)}`;
+  }
+  const banner = document.getElementById('restore-banner');
+  if (banner) banner.classList.toggle('hidden', stateHasData(st));
+}
+function renderBackupStatus(msg, isErr) {
+  const el = document.getElementById('bk-status'); if (!el) return;
+  if (msg) { el.textContent = msg; el.style.color = isErr ? 'var(--red)' : 'var(--muted)'; return; }
+  el.style.color = 'var(--muted)';
+  const parts = [`File backup: ${fmtAgo(st.lastFileBackup)}`];
+  if (st.cloudBackup) parts.push(`Gist backup: ${fmtAgo(st.lastCloudBackup)}`);
+  el.textContent = parts.join(' · ');
+}
+
+function openBackupModal() {
+  document.getElementById('bk-cloud-toggle').checked = !!st.cloudBackup;
+  document.getElementById('bk-token-setup').style.display = 'none';
+  document.getElementById('rs-token-setup').style.display = 'none';
+  document.getElementById('rs-results').innerHTML = '';
+  renderBackupStatus();
+  document.getElementById('backup-modal').classList.add('open');
+}
+
+// ── file backup ───────────────────────────────────────────────
+function backupEnvelope() {
+  return { app: 'panam', schema: KEY, exportedAt: new Date().toISOString(), state: st };
+}
+function exportBackup() {
+  const blob = new Blob([JSON.stringify(backupEnvelope(), null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `panam-backup-${new Date().toISOString().slice(0,10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  st.lastFileBackup = new Date().toISOString();
+  persistQuiet(); updateBackupBtn(); renderBackupStatus();
+}
+
+function restoreFromFile(input) {
+  const f = input.files && input.files[0]; if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const obj = JSON.parse(reader.result);
+      const s = obj && obj.state ? obj.state : obj;
+      if (!isValidState(s)) throw new Error('This file is not a Panam backup.');
+      applyRestoredState(s, `file “${f.name}”`);
+    } catch(e) { renderBackupStatus('⚠ ' + (e.message || 'Could not read file'), true); }
+    input.value = '';
+  };
+  reader.readAsText(f);
+}
+
+function applyRestoredState(s, source, extraNote) {
+  const msg = `Restore from ${source}?\n\nIt contains: ${stateCounts(s)}.` +
+    (extraNote ? `\n\n${extraNote}` : '') +
+    (stateHasData(st) ? `\n\nThis REPLACES what's in this browser now (${stateCounts(st)}).` : '');
+  if (!confirm(msg)) return false;
+  const keepCloud = { cloudBackup: st.cloudBackup, backupGistId: st.backupGistId };
+  st = s;
+  if (!st.backupGistId && keepCloud.backupGistId) st.backupGistId = keepCloud.backupGistId;
+  if (keepCloud.cloudBackup) st.cloudBackup = true;
+  ensureCycle();
+  save();
+  renderSetup(); renderAll(); renderAIInsightsBlock();
+  closeModal('backup-modal');
+  showView('dash');
+  const ind = document.getElementById('save-ind');
+  if (ind) { ind.textContent = '✓ Data restored'; ind.style.color = 'var(--green)'; }
+  return true;
+}
+
+// ── GitHub helpers ────────────────────────────────────────────
+async function ghApi(path, opts = {}) {
+  const token = getGhToken();
+  const res = await fetch(path.startsWith('http') ? path : `https://api.github.com${path}`, {
+    ...opts,
+    headers: {
+      'Accept': 'application/vnd.github+json',
+      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+      ...(opts.headers || {})
+    }
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    const e = new Error(res.status === 401 ? 'GitHub token is invalid or expired' : (err.message || `HTTP ${res.status}`));
+    e.status = res.status; throw e;
+  }
+  return res.status === 204 ? null : res.json();
+}
+async function gistFileContent(gist, filename) {
+  const f = gist.files && gist.files[filename];
+  if (!f) return null;
+  if (f.truncated && f.raw_url) return (await fetch(f.raw_url)).text();
+  return f.content;
+}
+
+// ── auto cloud backup (separate secret gist; full state) ──────
+// Kept apart from the Live Share gist on purpose: anyone with the live link
+// can read that gist, and it should only ever hold the summary payload.
+function toggleCloudBackup(on) {
+  if (on && !getGhToken()) {
+    document.getElementById('bk-token-setup').style.display = '';
+    document.getElementById('bk-cloud-toggle').checked = false;
+    return;
+  }
+  st.cloudBackup = !!on;
+  persistQuiet();
+  if (on) pushCloudBackup(true); else { renderBackupStatus(); updateBackupBtn(); }
+}
+function saveBackupToken() {
+  const val = document.getElementById('bk-token-input').value.trim(); if (!val) return;
+  localStorage.setItem(GH_TOKEN_KEY, val);
+  document.getElementById('bk-token-input').value = '';
+  document.getElementById('bk-token-setup').style.display = 'none';
+  document.getElementById('bk-cloud-toggle').checked = true;
+  toggleCloudBackup(true);
+}
+
+let _cloudBackupTimer = null;
+function debouncedCloudBackup() {
+  if (!st || !st.cloudBackup) return;
+  clearTimeout(_cloudBackupTimer);
+  _cloudBackupTimer = setTimeout(() => pushCloudBackup(false), 5000);
+}
+async function pushCloudBackup(interactive) {
+  if (!st.cloudBackup || !getGhToken()) return;
+  if (interactive) renderBackupStatus('Backing up to GitHub…');
+  const files = { [GH_BACKUP_FILE]: { content: JSON.stringify(backupEnvelope()) } };
+  try {
+    let id = st.backupGistId;
+    if (id) {
+      try { await ghApi(`/gists/${id}`, { method: 'PATCH', body: JSON.stringify({ files }) }); }
+      catch(e) { if (e.status === 404) id = null; else throw e; }
+    }
+    if (!id) {
+      const g = await ghApi('/gists', { method: 'POST',
+        body: JSON.stringify({ description: GH_BACKUP_DESC, public: false, files }) });
+      st.backupGistId = g.id;
+    }
+    st.lastCloudBackup = new Date().toISOString();
+    persistQuiet(); updateBackupBtn(); renderBackupStatus();
+  } catch(e) {
+    console.warn('cloud backup failed', e);
+    renderBackupStatus('⚠ Gist backup failed: ' + e.message, true);
+  }
+}
+
+// ── restore from GitHub ───────────────────────────────────────
+function saveRestoreToken() {
+  const val = document.getElementById('rs-token-input').value.trim(); if (!val) return;
+  localStorage.setItem(GH_TOKEN_KEY, val);
+  document.getElementById('rs-token-input').value = '';
+  document.getElementById('rs-token-setup').style.display = 'none';
+  findCloudBackups();
+}
+async function findCloudBackups() {
+  const out = document.getElementById('rs-results');
+  if (!getGhToken()) { document.getElementById('rs-token-setup').style.display = ''; return; }
+  out.innerHTML = '<span style="color:var(--muted)">Searching your gists…</span>';
+  try {
+    const found = [];
+    for (let page = 1; page <= 10; page++) {
+      const list = await ghApi(`/gists?per_page=100&page=${page}`);
+      list.forEach(g => {
+        if (g.files && g.files[GH_BACKUP_FILE]) found.push({ g, kind: 'backup' });
+        else if (g.files && g.files['panam-live.json']) found.push({ g, kind: 'live' });
+      });
+      if (list.length < 100) break;
+    }
+    if (!found.length) {
+      out.innerHTML = `<div style="color:var(--muted)">No Panam backups or Live Share gists found on this GitHub account.</div>`;
+      return;
+    }
+    found.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'backup' ? -1 : 1) || (b.g.updated_at > a.g.updated_at ? 1 : -1));
+    out.innerHTML = found.map(({ g, kind }) => `
+      <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border)">
+        <div style="flex:1">
+          <div style="font-weight:700">${kind === 'backup' ? '💾 Full backup' : '🔴 Live Share data'}</div>
+          <div style="font-size:11px;color:var(--muted)">Updated ${fmtAgo(g.updated_at)} · ${g.id.slice(0,8)}…
+            ${kind === 'live' ? '<br>Partial: rebuilds cards, bills, accounts &amp; balances per cycle from its history' : ''}</div>
+        </div>
+        <button class="btn ${kind === 'backup' ? 'btn-accent' : 'btn-ghost'} btn-sm"
+          onclick="${kind === 'backup' ? 'restoreFromBackupGist' : 'rebuildFromLiveGist'}('${g.id}')">
+          ${kind === 'backup' ? 'Restore' : 'Rebuild'}</button>
+      </div>`).join('');
+  } catch(e) {
+    out.innerHTML = `<div style="color:var(--red)">⚠ ${e.message}</div>`;
+    if (e.status === 401) document.getElementById('rs-token-setup').style.display = '';
+  }
+}
+
+async function restoreFromBackupGist(id) {
+  const out = document.getElementById('rs-results');
+  try {
+    const g = await ghApi(`/gists/${id}`);
+    const raw = await gistFileContent(g, GH_BACKUP_FILE);
+    const obj = JSON.parse(raw);
+    const s = obj && obj.state ? obj.state : obj;
+    if (!isValidState(s)) throw new Error('Backup gist has unexpected contents');
+    s.backupGistId = id; s.cloudBackup = true;
+    applyRestoredState(s, `GitHub backup (${fmtAgo(obj.exportedAt || g.updated_at)})`);
+  } catch(e) { out.insertAdjacentHTML('afterbegin', `<div style="color:var(--red)">⚠ ${e.message}</div>`); }
+}
+
+// Live Share gist → state. Each save PATCHes the gist, so its revision
+// history holds a snapshot per cycle. We read the last revision of each
+// active day, keep the newest snapshot per cycle, and rebuild from those.
+function cycleIdFromLabel(label, fallbackDate) {
+  const m = /^(\S+)\s+(\d{4})\s+·\s+Cycle\s+([12])/.exec(label || '');
+  if (m) {
+    const mi = new Date(`${m[1]} 1, ${m[2]}`).getMonth();
+    if (!isNaN(mi)) return cycleId(+m[2], mi, +m[3]);
+  }
+  const d = new Date(fallbackDate);
+  return cycleId(d.getFullYear(), d.getMonth(), d.getDate() <= 15 ? 1 : 2);
+}
+function numStr(v) { return v === null || v === undefined ? '' : String(v); }
+
+async function rebuildFromLiveGist(id) {
+  const out = document.getElementById('rs-results');
+  const say = t => { out.innerHTML = `<span style="color:var(--muted)">${t}</span>`; };
+  try {
+    say('Reading Live Share history…');
+    let commits = [];
+    for (let page = 1; page <= 30; page++) {
+      const list = await ghApi(`/gists/${id}/commits?per_page=100&page=${page}`);
+      commits = commits.concat(list);
+      if (list.length < 100) break;
+    }
+    // newest first; keep the last revision of each local day
+    const byDay = new Map();
+    commits.forEach(c => {
+      const day = new Date(c.committed_at).toLocaleDateString('en-CA');
+      if (!byDay.has(day)) byDay.set(day, c);
+    });
+    const picks = [...byDay.values()];
+    const snaps = [];
+    let done = 0;
+    const worker = async () => {
+      while (picks.length) {
+        const c = picks.shift();
+        try {
+          const g = await ghApi(`/gists/${id}/${c.version}`);
+          const raw = await gistFileContent(g, 'panam-live.json');
+          if (raw) snaps.push({ at: c.committed_at, p: JSON.parse(raw) });
+        } catch(e) { console.warn('revision fetch failed', c.version, e); }
+        say(`Reading snapshots… ${++done}/${byDay.size}`);
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    if (!snaps.length) throw new Error('No readable snapshots in this gist');
+    snaps.sort((a, b) => (b.at > a.at ? 1 : -1)); // newest first
+
+    // newest snapshot per cycle
+    const perCycle = new Map();
+    snaps.forEach(sn => {
+      const cid = cycleIdFromLabel(sn.p.cycle, sn.p.ts || sn.at);
+      if (!perCycle.has(cid)) perCycle.set(cid, sn.p);
+    });
+
+    // setup: union of names, newest attributes win
+    const s = blankState();
+    const ids = { cards: new Map(), bills: new Map(), cash: new Map(), invest: new Map() };
+    let ci = 0;
+    snaps.forEach(({ p }) => {
+      (p.cards || []).forEach(c => { if (!ids.cards.has(c.name)) { const nid = uid(); ids.cards.set(c.name, nid);
+        s.setup.cards.push({ id: nid, name: c.name, type: 'Other', color: c.color || colorFor(ci++) }); } });
+      (p.billDetails || []).forEach(b => { if (!ids.bills.has(b.name)) { const nid = uid(); ids.bills.set(b.name, nid);
+        s.setup.bills.push({ id: nid, name: b.name, cat: b.cat || 'Other', freq: b.freq || 'Monthly', payMethod: b.payMethod || 'Auto-debit' }); } });
+      (p.cashAccounts || []).forEach(a => { if (!ids.cash.has(a.name)) { const nid = uid(); ids.cash.set(a.name, nid);
+        s.setup.cash.push({ id: nid, name: a.name, type: a.type || '' }); } });
+      (p.investAccounts || []).forEach(a => { if (!ids.invest.has(a.name)) { const nid = uid(); ids.invest.set(a.name, nid);
+        s.setup.invest.push({ id: nid, name: a.name, type: a.type || '' }); } });
+    });
+
+    perCycle.forEach((p, cid) => {
+      const cy = blankCycle();
+      (p.cards || []).forEach(c => { cy.cards[ids.cards.get(c.name)] =
+        { stmt: numStr(c.stmt), paidAmt: numStr(c.paidAmt), due: c.due || '', status: c.status || 'unpaid' }; });
+      (p.billDetails || []).forEach(b => { cy.bills[ids.bills.get(b.name)] =
+        { amount: numStr(b.amount), paidAmt: numStr(b.paidAmt), due: b.due || '', status: b.status || 'unpaid' }; });
+      (p.cashAccounts || []).forEach(a => { cy.cash[ids.cash.get(a.name)] = { balance: numStr(a.balance) }; });
+      (p.investAccounts || []).forEach(a => { cy.invest[ids.invest.get(a.name)] = { balance: numStr(a.balance) }; });
+      cy.notes = 'Rebuilt from Live Share history';
+      s.cycles[cid] = cy;
+    });
+    s.activeCycle = cycleIdFromLabel(snaps[0].p.cycle, snaps[0].p.ts || snaps[0].at);
+    s.liveChannelId = id; // re-link so the existing live link keeps updating
+
+    out.innerHTML = '';
+    applyRestoredState(s, `Live Share history (${snaps.length} snapshots)`,
+      'Rebuilt from the Live Share summary, so some details were never stored there and need re-entry: ' +
+      'card networks (set to "Other"), 0% APR dates, per-card current balances, and notes.');
+  } catch(e) { out.innerHTML = `<div style="color:var(--red)">⚠ ${e.message}</div>`; }
+}
+
+// ═══════════════════════════════════════════════════════════════
 //  INIT
 // ═══════════════════════════════════════════════════════════════
 // Check for shared view FIRST — if it's a share link, show viewer and stop
@@ -2753,6 +3162,8 @@ if (!checkForSharedView()) {
   updateNotifBtn();
   renderAIInsightsBlock();
   checkDueNotifications(false); // silent check on load — only fires if something is due
+  requestPersistentStorage();
+  updateBackupBtn();
   const totalSetup = st.setup.cards.length + st.setup.cash.length + st.setup.invest.length;
   if (!totalSetup) showView('setup');
 }
