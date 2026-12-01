@@ -884,7 +884,8 @@ select.inp{cursor:pointer}
         <button class="btn btn-accent btn-sm" onclick="saveBackupToken()">Save</button>
       </div>
     </div>
-    <div id="bk-status" style="font-size:11px;color:var(--muted);margin-bottom:16px"></div>
+    <div style="font-size:11px;color:var(--muted);margin-bottom:16px"><span id="bk-status"></span>
+      · <a href="#" style="color:var(--accent)" onclick="document.getElementById('bk-token-setup').style.display='';return false">Change GitHub token</a></div>
 
     <div style="font-size:11px;font-weight:800;letter-spacing:.04em;color:var(--muted);margin-bottom:6px">RESTORE</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
@@ -894,10 +895,10 @@ select.inp{cursor:pointer}
       <button class="btn btn-ghost btn-sm" onclick="findCloudBackups()">☁ Find on GitHub</button>
     </div>
     <div id="rs-token-setup" style="display:none;margin-bottom:8px">
-      <p style="font-size:11px;color:var(--muted);margin-bottom:6px">Paste a GitHub token with <b>gist</b> scope to search your gists for Panam backups and Live Share data.
+      <p style="font-size:11px;color:var(--muted);margin-bottom:6px">Paste a GitHub token with <b>gist</b> scope to search your gists — or paste a gist ID / gist URL / Live Share link to rebuild from it without a token.
         <a href="https://github.com/settings/tokens/new?scopes=gist&description=Panam+Restore" target="_blank" style="color:var(--accent)">Create one</a>.</p>
       <div style="display:flex;gap:8px">
-        <input id="rs-token-input" type="password" placeholder="ghp_xxxxxxxxxxxx" class="inp" style="flex:1;font-family:monospace">
+        <input id="rs-token-input" type="password" placeholder="ghp_… token, or gist ID" class="inp" style="flex:1;font-family:monospace">
         <button class="btn btn-accent btn-sm" onclick="saveRestoreToken()">Search</button>
       </div>
     </div>
@@ -2395,7 +2396,7 @@ async function pushLiveData() {
   if (!token) return;
   try {
     const payload = buildSharePayload();
-    await fetch(`${GH_GIST_API}/${st.liveChannelId}`, {
+    const res = await fetch(`${GH_GIST_API}/${st.liveChannelId}`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -2406,9 +2407,11 @@ async function pushLiveData() {
         files: { 'panam-live.json': { content: JSON.stringify(payload) } }
       })
     });
+    if (!res.ok) throw new Error(res.status === 401 ? 'GitHub token expired or revoked' : `HTTP ${res.status}`);
     const el = document.getElementById('live-last-push');
     if (el) el.textContent = 'Pushed ' + new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
-  } catch(e) { console.warn('pushLiveData error', e); }
+    clearSyncError('live');
+  } catch(e) { console.warn('pushLiveData error', e); setSyncError('live', 'Live Share update failed: ' + e.message); }
 }
 
 let _livePushTimer = null;
@@ -2811,6 +2814,24 @@ const GH_BACKUP_FILE = 'panam-state.json';
 const GH_LIVE_DESC   = 'Panam Live Dashboard';
 const BACKUP_STALE_DAYS = 7;
 
+// Sync failures must be loud: a silently expired token stopped Live Share
+// for months before anyone noticed.
+const _syncErrors = {};
+function setSyncError(kind, msg) { _syncErrors[kind] = msg; showSyncErrors(); updateBackupBtn(); }
+function clearSyncError(kind) { if (_syncErrors[kind]) { delete _syncErrors[kind]; showSyncErrors(); updateBackupBtn(); } }
+function showSyncErrors() {
+  let el = document.getElementById('sync-err');
+  const msgs = Object.values(_syncErrors);
+  if (!msgs.length) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('div'); el.id = 'sync-err';
+    el.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:600;max-width:360px;background:var(--red-lite);color:var(--red);border:1px solid var(--red);border-radius:10px;padding:10px 14px;font-size:12px;font-weight:600;box-shadow:var(--shadow-lg);cursor:pointer';
+    el.title = 'Open Backup & Restore'; el.onclick = () => openBackupModal();
+    document.body.appendChild(el);
+  }
+  el.innerHTML = '⚠ ' + msgs.join('<br>⚠ ') + '<div style="font-weight:400;margin-top:4px">Update your GitHub token in Share or Backup settings.</div>';
+}
+
 function requestPersistentStorage() {
   // Asks the browser not to evict our storage under disk pressure.
   // (Does NOT survive the user manually clearing site data — that's what backups are for.)
@@ -2839,7 +2860,9 @@ function fmtAgo(iso) {
 }
 
 function backupIsStale() {
-  if (st.cloudBackup && st.lastCloudBackup) return false;
+  if (_syncErrors.cloud) return true;
+  if (st.cloudBackup && st.lastCloudBackup &&
+      (Date.now() - new Date(st.lastCloudBackup)) / 86400000 <= BACKUP_STALE_DAYS) return false;
   if (!st.lastFileBackup) return true;
   return (Date.now() - new Date(st.lastFileBackup)) / 86400000 > BACKUP_STALE_DAYS;
 }
@@ -2925,8 +2948,9 @@ function applyRestoredState(s, source, extraNote) {
 }
 
 // ── GitHub helpers ────────────────────────────────────────────
+let _noAuth = false;
 async function ghApi(path, opts = {}) {
-  const token = getGhToken();
+  const token = _noAuth ? '' : getGhToken();
   const res = await fetch(path.startsWith('http') ? path : `https://api.github.com${path}`, {
     ...opts,
     headers: {
@@ -2938,6 +2962,7 @@ async function ghApi(path, opts = {}) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
+    if (res.status === 403 && /rate limit/i.test(err.message || '')) err.message = 'GitHub rate limit hit — wait an hour or use a token';
     const e = new Error(res.status === 401 ? 'GitHub token is invalid or expired' : (err.message || `HTTP ${res.status}`));
     e.status = res.status; throw e;
   }
@@ -2970,6 +2995,7 @@ function saveBackupToken() {
   document.getElementById('bk-token-setup').style.display = 'none';
   document.getElementById('bk-cloud-toggle').checked = true;
   toggleCloudBackup(true);
+  pushLiveData(); // resume Live Share with the new token
 }
 
 let _cloudBackupTimer = null;
@@ -2994,9 +3020,11 @@ async function pushCloudBackup(interactive) {
       st.backupGistId = g.id;
     }
     st.lastCloudBackup = new Date().toISOString();
+    clearSyncError('cloud');
     persistQuiet(); updateBackupBtn(); renderBackupStatus();
   } catch(e) {
     console.warn('cloud backup failed', e);
+    setSyncError('cloud', 'Gist backup failed: ' + e.message);
     renderBackupStatus('⚠ Gist backup failed: ' + e.message, true);
   }
 }
@@ -3004,6 +3032,15 @@ async function pushCloudBackup(interactive) {
 // ── restore from GitHub ───────────────────────────────────────
 function saveRestoreToken() {
   const val = document.getElementById('rs-token-input').value.trim(); if (!val) return;
+  // A gist ID or gist URL works without a token: secret gists are readable by ID.
+  const gm = /(?:^|\/|#live=)([0-9a-f]{20,40})\/?$/i.exec(val);
+  if (gm) {
+    document.getElementById('rs-token-input').value = '';
+    document.getElementById('rs-token-setup').style.display = 'none';
+    _noAuth = true;
+    rebuildFromLiveGist(gm[1]).finally(() => { _noAuth = false; });
+    return;
+  }
   localStorage.setItem(GH_TOKEN_KEY, val);
   document.getElementById('rs-token-input').value = '';
   document.getElementById('rs-token-setup').style.display = 'none';
