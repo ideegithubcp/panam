@@ -895,10 +895,10 @@ select.inp{cursor:pointer}
       <button class="btn btn-ghost btn-sm" onclick="findCloudBackups()">☁ Find on GitHub</button>
     </div>
     <div id="rs-token-setup" style="display:none;margin-bottom:8px">
-      <p style="font-size:11px;color:var(--muted);margin-bottom:6px">Paste a GitHub token with <b>gist</b> scope to search your gists for Panam backups and Live Share data.
+      <p style="font-size:11px;color:var(--muted);margin-bottom:6px">Paste a GitHub token with <b>gist</b> scope to search your gists — or paste a gist ID / gist URL / Live Share link to rebuild from it without a token.
         <a href="https://github.com/settings/tokens/new?scopes=gist&description=Panam+Restore" target="_blank" style="color:var(--accent)">Create one</a>.</p>
       <div style="display:flex;gap:8px">
-        <input id="rs-token-input" type="password" placeholder="ghp_xxxxxxxxxxxx" class="inp" style="flex:1;font-family:monospace">
+        <input id="rs-token-input" type="password" placeholder="ghp_… token, or gist ID" class="inp" style="flex:1;font-family:monospace">
         <button class="btn btn-accent btn-sm" onclick="saveRestoreToken()">Search</button>
       </div>
     </div>
@@ -2948,8 +2948,9 @@ function applyRestoredState(s, source, extraNote) {
 }
 
 // ── GitHub helpers ────────────────────────────────────────────
+let _noAuth = false;
 async function ghApi(path, opts = {}) {
-  const token = getGhToken();
+  const token = _noAuth ? '' : getGhToken();
   const res = await fetch(path.startsWith('http') ? path : `https://api.github.com${path}`, {
     ...opts,
     headers: {
@@ -2961,6 +2962,7 @@ async function ghApi(path, opts = {}) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
+    if (res.status === 403 && /rate limit/i.test(err.message || '')) err.message = 'GitHub rate limit hit — wait an hour or use a token';
     const e = new Error(res.status === 401 ? 'GitHub token is invalid or expired' : (err.message || `HTTP ${res.status}`));
     e.status = res.status; throw e;
   }
@@ -3030,6 +3032,15 @@ async function pushCloudBackup(interactive) {
 // ── restore from GitHub ───────────────────────────────────────
 function saveRestoreToken() {
   const val = document.getElementById('rs-token-input').value.trim(); if (!val) return;
+  // A gist ID or gist URL works without a token: secret gists are readable by ID.
+  const gm = /(?:^|\/|#live=)([0-9a-f]{20,40})\/?$/i.exec(val);
+  if (gm) {
+    document.getElementById('rs-token-input').value = '';
+    document.getElementById('rs-token-setup').style.display = 'none';
+    _noAuth = true;
+    rebuildFromLiveGist(gm[1]).finally(() => { _noAuth = false; });
+    return;
+  }
   localStorage.setItem(GH_TOKEN_KEY, val);
   document.getElementById('rs-token-input').value = '';
   document.getElementById('rs-token-setup').style.display = 'none';
