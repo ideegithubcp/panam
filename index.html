@@ -2390,10 +2390,50 @@ async function enableLiveShare() {
   }
 }
 
+// GitHub counts every gist PATCH as content creation and enforces a secondary
+// rate limit (~80/min, ~500/hour per user). Pushing on every edit blew through
+// it while re-entering data, so syncs are throttled and back off on limits.
+const LIVE_MIN_GAP_MS   = 30 * 1000;
+const BACKUP_MIN_GAP_MS = 2 * 60 * 1000;
+let _ghBlockedUntil = 0;
+function rateLimitInfo(res, bodyMsg) {
+  const limited = res.status === 429 || (res.status === 403 &&
+    (/rate limit/i.test(bodyMsg || '') || res.headers.get('x-ratelimit-remaining') === '0'));
+  if (!limited) return null;
+  const ra = +res.headers.get('retry-after');
+  const reset = +res.headers.get('x-ratelimit-reset');
+  // Per GitHub docs: honor retry-after; else use the reset time only when the
+  // primary quota is exhausted; else (secondary limit) wait a couple of minutes.
+  const primaryOut = res.headers.get('x-ratelimit-remaining') === '0';
+  let until = ra ? Date.now() + ra * 1000
+    : (primaryOut && reset) ? reset * 1000
+    : Date.now() + 2 * 60 * 1000;
+  until = Math.max(until, Date.now() + 60 * 1000);
+  return until;
+}
+function noteRateLimit(until) {
+  _ghBlockedUntil = Math.max(_ghBlockedUntil, until);
+  const t = new Date(_ghBlockedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const e = new Error(`GitHub is rate-limiting updates — paused until ${t}, will retry automatically`);
+  e.rateLimited = true; return e;
+}
+function makeThrottled(fn, minGap) {
+  let last = 0, timer = null;
+  const run = () => { timer = null; if (Date.now() < _ghBlockedUntil) { schedule(); return; } last = Date.now(); fn(); };
+  function schedule() {
+    if (timer) return;
+    const wait = Math.max(5000, last + minGap - Date.now(), _ghBlockedUntil - Date.now() + 2000);
+    timer = setTimeout(run, wait);
+  }
+  schedule.flush = () => { if (timer) { clearTimeout(timer); timer = null; run(); } };
+  return schedule;
+}
+
 async function pushLiveData() {
   if (!st.liveChannelId) return;
   const token = getGhToken();
   if (!token) return;
+  if (Date.now() < _ghBlockedUntil) { debouncedLivePush(); return; }
   try {
     const payload = buildSharePayload();
     const res = await fetch(`${GH_GIST_API}/${st.liveChannelId}`, {
@@ -2407,18 +2447,22 @@ async function pushLiveData() {
         files: { 'panam-live.json': { content: JSON.stringify(payload) } }
       })
     });
-    if (!res.ok) throw new Error(res.status === 401 ? 'GitHub token expired or revoked' : `HTTP ${res.status}`);
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      const until = rateLimitInfo(res, body.message);
+      if (until) { debouncedLivePush(); throw noteRateLimit(until); }
+      throw new Error(res.status === 401 ? 'GitHub token expired or revoked' : (body.message || `HTTP ${res.status}`));
+    }
     const el = document.getElementById('live-last-push');
     if (el) el.textContent = 'Pushed ' + new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
     clearSyncError('live');
   } catch(e) { console.warn('pushLiveData error', e); setSyncError('live', 'Live Share update failed: ' + e.message); }
 }
 
-let _livePushTimer = null;
+const _liveThrottle = makeThrottled(() => pushLiveData(), LIVE_MIN_GAP_MS);
 function debouncedLivePush() {
   if (!st || !st.liveChannelId) return;
-  clearTimeout(_livePushTimer);
-  _livePushTimer = setTimeout(pushLiveData, 1500);
+  _liveThrottle();
 }
 
 function copyUrl(inputId, btnId) {
@@ -2962,7 +3006,12 @@ async function ghApi(path, opts = {}) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    if (res.status === 403 && /rate limit/i.test(err.message || '')) err.message = 'GitHub rate limit hit — wait an hour or use a token';
+    const until = rateLimitInfo(res, err.message);
+    if (until) {
+      const e = token ? noteRateLimit(until)
+        : Object.assign(new Error('GitHub limits requests without a token to 60/hour — try again later or use a token'), { rateLimited: true });
+      e.status = res.status; throw e;
+    }
     const e = new Error(res.status === 401 ? 'GitHub token is invalid or expired' : (err.message || `HTTP ${res.status}`));
     e.status = res.status; throw e;
   }
@@ -2998,14 +3047,18 @@ function saveBackupToken() {
   pushLiveData(); // resume Live Share with the new token
 }
 
-let _cloudBackupTimer = null;
+const _backupThrottle = makeThrottled(() => pushCloudBackup(false), BACKUP_MIN_GAP_MS);
 function debouncedCloudBackup() {
   if (!st || !st.cloudBackup) return;
-  clearTimeout(_cloudBackupTimer);
-  _cloudBackupTimer = setTimeout(() => pushCloudBackup(false), 5000);
+  _backupThrottle();
 }
+// Don't lose the last edits when the tab is hidden or closed
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { _liveThrottle.flush(); _backupThrottle.flush(); }
+});
 async function pushCloudBackup(interactive) {
   if (!st.cloudBackup || !getGhToken()) return;
+  if (!interactive && Date.now() < _ghBlockedUntil) { debouncedCloudBackup(); return; }
   if (interactive) renderBackupStatus('Backing up to GitHub…');
   const files = { [GH_BACKUP_FILE]: { content: JSON.stringify(backupEnvelope()) } };
   try {
@@ -3024,7 +3077,8 @@ async function pushCloudBackup(interactive) {
     persistQuiet(); updateBackupBtn(); renderBackupStatus();
   } catch(e) {
     console.warn('cloud backup failed', e);
-    setSyncError('cloud', 'Gist backup failed: ' + e.message);
+    if (e.rateLimited) debouncedCloudBackup();
+    setSyncError('cloud', 'Gist backup ' + (e.rateLimited ? 'delayed: ' : 'failed: ') + e.message);
     renderBackupStatus('⚠ Gist backup failed: ' + e.message, true);
   }
 }
