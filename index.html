@@ -1422,11 +1422,12 @@ function renderSetupCards(){
         <div class="item-meta"><div class="item-name">${c.name}</div><div class="item-sub">${c.type}</div></div>
         <div style="display:flex;align-items:center;gap:6px;margin-left:auto;flex-shrink:0">
           <label style="font-size:10px;color:var(--muted);white-space:nowrap">0% APR until</label>
-          <input type="month" value="${c.aprEnd||''}" style="font-size:11px;padding:3px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);width:130px"
+          <input type="month" value="${aprEndKey(c.aprEnd)||c.aprEnd||''}" placeholder="YYYY-MM" style="font-size:11px;padding:3px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);width:130px"
             onchange="setCardApr('${c.id}','aprEnd',this.value)">
           <label style="font-size:10px;color:var(--muted);white-space:nowrap">Start bal</label>
           <input type="text" value="${c.aprBal||''}" placeholder="$0" style="font-size:11px;padding:3px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);width:72px;text-align:right"
             onchange="setCardApr('${c.id}','aprBal',this.value)">
+          ${aprHint(c)}
         </div>
         <div class="item-actions" style="margin-left:0">
           <button class="btn btn-ghost btn-sm" onclick="move('cards',${i},-1)">↑</button>
@@ -1438,7 +1439,9 @@ function renderSetupCards(){
 
 function setCardApr(id, field, val){
   const c=st.setup.cards.find(x=>x.id===id); if(!c) return;
-  c[field]=val; save(); renderAprTracker();
+  if(field==='aprEnd'){ val=(val||'').trim(); c.aprEnd = aprEndKey(val) || val; }
+  else c[field]=val;
+  save(); renderSetupCards(); renderAprTracker();
 }
 
 // ── SETUP — BILLS ──────────────────────────────────────────────
@@ -1668,10 +1671,10 @@ function parseAprEnd(val){
   const s = val.trim();
   // YYYY-MM or YYYY/MM
   let m = s.match(/^(\d{4})[-\/](\d{1,2})$/);
-  if(m) return {year:+m[1], month:+m[2]};
+  if(m) return okYM(+m[1], +m[2]);
   // MM-YYYY or MM/YYYY
   m = s.match(/^(\d{1,2})[-\/](\d{4})$/);
-  if(m) return {year:+m[2], month:+m[1]};
+  if(m) return okYM(+m[2], +m[1]);
   // "Jan 2027" or "January 2027" or "Jan-2027"
   const MONTHS=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
   m = s.match(/^([a-zA-Z]+)[^a-zA-Z0-9]*(\d{4})$/);
@@ -1679,10 +1682,33 @@ function parseAprEnd(val){
   // "2027 Jan"
   m = s.match(/^(\d{4})[^a-zA-Z0-9]*([a-zA-Z]+)$/);
   if(m){ const idx=MONTHS.indexOf(m[2].toLowerCase().slice(0,3)); if(idx>=0) return {year:+m[1], month:idx+1}; }
+  // Full dates: YYYY-MM-DD, MM/DD/YYYY, MM-DD-YY(YY) → use that month
+  m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/);
+  if(m) return okYM(+m[1], +m[2]);
+  m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2}|\d{4})$/);
+  if(m) return okYM(m[3].length===2 ? 2000 + +m[3] : +m[3], +m[1]);
+  // "June 30, 2027" / "Jun 30 2027" / "30 June 2027"
+  m = s.match(/^([a-zA-Z]+)\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+(\d{4})$/);
+  if(m){ const idx=MONTHS.indexOf(m[1].toLowerCase().slice(0,3)); if(idx>=0) return {year:+m[2], month:idx+1}; }
+  m = s.match(/^\d{1,2}(?:st|nd|rd|th)?\s+([a-zA-Z]+)\.?,?\s+(\d{4})$/);
+  if(m){ const idx=MONTHS.indexOf(m[1].toLowerCase().slice(0,3)); if(idx>=0) return {year:+m[2], month:idx+1}; }
   // Plain year only e.g. "2027" → treat as Dec of that year
   m = s.match(/^(\d{4})$/);
   if(m) return {year:+m[1], month:12};
   return null;
+}
+function okYM(year, month){ return month>=1 && month<=12 ? {year, month} : null; }
+// Canonical storage format (YYYY-MM) so <input type="month"> can show it everywhere
+function aprEndKey(val){
+  const p = parseAprEnd(val);
+  return p ? `${p.year}-${String(p.month).padStart(2,'0')}` : null;
+}
+function aprHint(c){
+  if(!c.aprEnd) return '';
+  const p = parseAprEnd(c.aprEnd);
+  if(!p) return `<span style="font-size:10px;color:var(--red);white-space:nowrap" title="Use a month like 2027-06 or Jun 2027">⚠ date not recognized</span>`;
+  if(!parseDollar(c.aprBal)) return `<span style="font-size:10px;color:#d97706;white-space:nowrap">add start balance</span>`;
+  return '';
 }
 
 function renderCycleBudget(){
@@ -1809,6 +1835,14 @@ function renderAprTracker(){
 }
 
 function updateDashboard(){
+  // Trackers first: they must not depend on Chart.js loading or chart rendering succeeding
+  try { renderCycleBudget(); } catch(e){ console.error('cycle budget', e); }
+  try { renderAprTracker(); } catch(e){ console.error('0% APR tracker', e); }
+  if(typeof Chart === 'undefined'){
+    // CDN blocked/offline: keep the rest of the dashboard working
+    window.Chart = Object.assign(function(){ return { destroy(){} }; }, { defaults: { font: {} } });
+    console.warn('Chart.js not loaded — charts skipped');
+  }
   const {cash,stmt,curr,invest,bills,ccPaid,billsPaid}=calcTotals();
   const hasAny=cash||stmt||invest;
   const net=cash-stmt;
@@ -1894,9 +1928,6 @@ function updateDashboard(){
         scales:{y:{ticks:{callback:v=>'$'+v.toLocaleString()}}}}
     });
   }
-
-  renderCycleBudget();
-  renderAprTracker();
 
   // 3. Net worth split
   destroyChart('networth');
