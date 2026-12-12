@@ -303,6 +303,28 @@ select.inp{cursor:pointer}
 .cycle-opt{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;cursor:pointer;border:1px solid transparent;margin-bottom:5px}
 .cycle-opt:hover{background:var(--bg)}
 .cycle-opt.active{border-color:var(--accent);background:var(--accent-lite)}
+/* ── SUBSCRIPTIONS ── */
+.sub-form{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:12px 16px 16px}
+.sub-form label{display:flex;flex-direction:column;gap:4px;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+.sub-form input,.sub-form select{font-size:13px;padding:7px 9px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);min-width:110px;text-transform:none;letter-spacing:0;font-weight:500}
+.sub-form .sub-form-note input{min-width:160px}
+.sub-in{font-size:12px;padding:4px 6px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--text);width:100%}
+.sub-in:hover,.sub-in:focus{border-color:var(--border);background:var(--surface);outline:none}
+.sub-in.amt{text-align:right;width:84px}
+.sub-row.cancelled td{opacity:.5}
+.sub-row.flag td:first-child{box-shadow:inset 3px 0 0 var(--red)}
+.sub-plan{font-size:11px;font-weight:700;border-radius:20px;padding:3px 8px;border:1px solid var(--border);background:var(--surface);cursor:pointer}
+.sub-plan.keep{color:var(--green)}.sub-plan.cancel{color:var(--red);border-color:var(--red)}.sub-plan.cancelled{color:var(--muted)}
+.sub-when{font-size:10px;color:var(--muted);display:block}
+.sub-when.soon{color:#d97706;font-weight:700}.sub-when.late{color:var(--red);font-weight:700}
+#subs-pills .pill{background:var(--bg);border:1px solid var(--border);color:var(--text)}
+.subs-dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.subs-panel{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px}
+.subs-panel.alert{border-color:var(--red);background:linear-gradient(0deg,rgba(220,38,38,.04),rgba(220,38,38,.04)),var(--surface)}
+.subs-panel h4{margin:0 0 8px;font-size:12px;font-weight:800}
+.subs-li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border);font-size:12px}
+.subs-li:first-of-type{border-top:none}
+.subs-li .btn-sm{padding:3px 8px;font-size:10px}
 /* ── MOBILE ── */
 @media(max-width:640px){
   .hero-grid{grid-template-columns:repeat(2,1fr);gap:10px}
@@ -384,6 +406,10 @@ select.inp{cursor:pointer}
   <div class="nav-item" id="ni-accounts" onclick="showView('accounts')">
     <span class="nav-icon">🏦</span>
     <span class="nav-label">Accounts</span>
+  </div>
+  <div class="nav-item" id="ni-subs" onclick="showView('subs')">
+    <span class="nav-icon">🔁</span>
+    <span class="nav-label">Subscriptions</span>
   </div>
 
   <div class="nav-spacer"></div>
@@ -581,6 +607,18 @@ select.inp{cursor:pointer}
         <div id="apr-scroll" style="display:flex;gap:12px;overflow-x:auto;padding-bottom:8px;scrollbar-width:thin"></div>
       </div>
 
+      <!-- Subscriptions -->
+      <div id="subs-dash" style="display:none;margin-top:16px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:6px">
+          <div>
+            <span style="font-size:14px;font-weight:800;letter-spacing:-.2px">Subscriptions</span>
+            <span style="font-size:11px;color:var(--muted);margin-left:8px" id="subs-dash-sum"></span>
+          </div>
+          <span style="font-size:10px;color:var(--accent);cursor:pointer" onclick="showView('subs')">Manage ↗</span>
+        </div>
+        <div id="subs-dash-body" class="subs-dash-grid"></div>
+      </div>
+
       <!-- AI Insights -->
       <div id="ai-insights-block" style="margin-top:16px">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px">
@@ -713,6 +751,60 @@ select.inp{cursor:pointer}
           </tr></thead>
           <tbody id="invest-tbody"></tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- ══ SUBSCRIPTIONS ═══════════════════════════ -->
+    <div id="view-subs" class="view">
+      <div class="section-header">
+        <div>
+          <h2>Subscriptions</h2>
+          <p>Monthly and yearly subscriptions, their renewal dates, and the ones to cancel</p>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap" id="subs-pills"></div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-hdr"><div class="card-hdr-left"><h3>Add subscription</h3></div></div>
+        <div class="sub-form">
+          <label>Name<input id="ns-name" placeholder="e.g. Netflix" onkeydown="if(event.key==='Enter')addSub()"></label>
+          <label>Amount<input id="ns-amount" placeholder="$15.49" inputmode="decimal"></label>
+          <label>Billed<select id="ns-freq"><option>Monthly</option><option>Yearly</option></select></label>
+          <label>Next renewal<input id="ns-renewal" type="date"></label>
+          <label>Paid with<select id="ns-card"></select></label>
+          <label>Category<select id="ns-cat">
+            <option>Streaming</option><option>Software</option><option>Cloud & Storage</option><option>News & Reading</option>
+            <option>Fitness</option><option>Shopping</option><option>Kids</option><option>Insurance</option><option>Other</option>
+          </select></label>
+          <label>Plan<select id="ns-action">
+            <option value="keep">Keep</option><option value="cancel">Cancel before renewal</option>
+          </select></label>
+          <label class="sub-form-note">Note<input id="ns-note" placeholder="optional"></label>
+          <button class="btn btn-accent" onclick="addSub()">+ Add</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr">
+          <div class="card-hdr-left"><h3>All subscriptions</h3></div>
+          <b class="card-hdr-total" id="subs-total" style="color:var(--accent)">—</b>
+        </div>
+        <div style="overflow-x:auto">
+        <table>
+          <thead><tr>
+            <th style="min-width:170px">Subscription</th>
+            <th class="c">Billed</th>
+            <th class="r">Amount</th>
+            <th class="r">Per month</th>
+            <th class="c">Next renewal</th>
+            <th>Paid with</th>
+            <th class="c">Plan</th>
+            <th>Note</th>
+            <th></th>
+          </tr></thead>
+          <tbody id="subs-tbody"></tbody>
+        </table>
+        </div>
       </div>
     </div>
 
@@ -1030,6 +1122,8 @@ select.inp{cursor:pointer}
       </div>
     </div>
 
+    <div id="vw-subs" style="display:none;margin-top:16px"></div>
+
     <div style="text-align:center;margin-top:24px;font-size:11px;color:var(--muted)">
       Powered by <b style="color:var(--accent)">Panam</b> · Read-only · <a href="." style="color:var(--accent)">Create your own →</a>
     </div>
@@ -1125,7 +1219,7 @@ const PALETTE = ['#4f46e5','#dc2626','#d97706','#059669','#0891b2','#7c3aed','#d
 const CAT_COLORS = {Housing:'#2563eb',Utilities:'#0891b2',Mobile:'#7c3aed',Auto:'#ea580c',Insurance:'#d97706',Kids:'#059669',Subscription:'#db2777',Other:'#6b7280'};
 
 function blankState() {
-  return { setup:{ cards:[], bills:[], cash:[], invest:[] }, cycles:{}, activeCycle:null };
+  return { setup:{ cards:[], bills:[], cash:[], invest:[] }, cycles:{}, activeCycle:null, subs:[] };
 }
 function load() { try { return JSON.parse(localStorage.getItem(KEY)) || blankState(); } catch(e){ return blankState(); } }
 function save() {
@@ -1141,6 +1235,7 @@ function save() {
 function persistQuiet(){ try{ localStorage.setItem(KEY, JSON.stringify(st)); }catch(e){} }
 
 let st = load();
+if(!Array.isArray(st.subs)) st.subs = [];
 
 // ═══════════════════════════════════════════════════════════════
 //  CYCLE
@@ -1838,6 +1933,7 @@ function updateDashboard(){
   // Trackers first: they must not depend on Chart.js loading or chart rendering succeeding
   try { renderCycleBudget(); } catch(e){ console.error('cycle budget', e); }
   try { renderAprTracker(); } catch(e){ console.error('0% APR tracker', e); }
+  try { renderSubsDash(); } catch(e){ console.error('subscriptions', e); }
   if(typeof Chart === 'undefined'){
     // CDN blocked/offline: keep the rest of the dashboard working
     window.Chart = Object.assign(function(){ return { destroy(){} }; }, { defaults: { font: {} } });
@@ -2124,7 +2220,210 @@ function showE(step,msg){const el=document.getElementById('e'+step);el.textConte
 // ═══════════════════════════════════════════════════════════════
 //  VIEW SWITCHER
 // ═══════════════════════════════════════════════════════════════
-const VIEW_TITLES={dash:'Dashboard',cards:'Credit Cards',bills:'Bills & Recurring',accounts:'Accounts',setup:'Setup'};
+const VIEW_TITLES={dash:'Dashboard',cards:'Credit Cards',bills:'Bills & Recurring',accounts:'Accounts',subs:'Subscriptions',setup:'Setup'};
+
+// ═══════════════════════════════════════════════════════════════
+//  SUBSCRIPTIONS  (not tied to 15-day cycles — they renew on their own dates)
+// ═══════════════════════════════════════════════════════════════
+const SUB_SOON_DAYS = 14;
+function fmtC(n){ return '$'+(Number(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function escH(v){ return String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])); }
+function todayMid(){ const d=new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+function parseYMD(v){
+  const m = String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? new Date(+m[1], +m[2]-1, +m[3]) : null;
+}
+function ymd(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function addMonthsClamped(d, n, anchorDay){
+  const t = new Date(d.getFullYear(), d.getMonth()+n, 1);
+  const last = new Date(t.getFullYear(), t.getMonth()+1, 0).getDate();
+  t.setDate(Math.min(anchorDay, last));
+  return t;
+}
+function subMonthly(s){ const a = Number(s.amount)||0; return s.freq === 'Yearly' ? a/12 : a; }
+function subYearly(s){ const a = Number(s.amount)||0; return s.freq === 'Yearly' ? a : a*12; }
+
+// Next renewal date. "Keep" subscriptions roll forward automatically once a date passes;
+// "Cancel" ones don't — a passed date means it probably renewed and needs checking.
+function subNext(s, today = todayMid()){
+  if (s.action === 'cancelled') return { date:null, days:null, passed:false };
+  let d = parseYMD(s.renewal);
+  if (!d) return { date:null, days:null, passed:false };
+  if (d < today && s.action !== 'cancel') {
+    const step = s.freq === 'Yearly' ? 12 : 1, anchor = d.getDate();
+    let guard = 0;
+    while (d < today && guard++ < 600) d = addMonthsClamped(d, step, anchor);
+  }
+  const days = Math.round((d - today) / 86400000);
+  return { date:d, days, passed: days < 0 };
+}
+function fmtShortDate(d){ return d ? d.toLocaleDateString('en-US',{month:'short',day:'numeric',year: d.getFullYear()!==new Date().getFullYear() ? 'numeric' : undefined}) : '—'; }
+function whenText(n){
+  if (n.days == null) return '';
+  if (n.passed) return `${-n.days} day${n.days===-1?'':'s'} ago — check if it renewed`;
+  if (n.days === 0) return 'today';
+  if (n.days === 1) return 'tomorrow';
+  return `in ${n.days} days`;
+}
+function subCardName(s){
+  if (!s.card) return '—';
+  const c = st.setup.cards.find(x => x.id === s.card);
+  return c ? c.name : s.card;
+}
+function subCardOptions(selected){
+  const opts = ['<option value="">—</option>']
+    .concat(st.setup.cards.map(c => `<option value="${escH(c.id)}" ${c.id===selected?'selected':''}>${escH(c.name)}</option>`));
+  if (selected && !st.setup.cards.some(c => c.id === selected)) opts.push(`<option value="${escH(selected)}" selected>${escH(selected)}</option>`);
+  return opts.join('');
+}
+function subsTotals(){
+  const live = st.subs.filter(s => s.action !== 'cancelled');
+  const toCancel = st.subs.filter(s => s.action === 'cancel');
+  return {
+    count: live.length,
+    monthly: live.reduce((t,s)=>t+subMonthly(s),0),
+    yearly: live.reduce((t,s)=>t+subYearly(s),0),
+    cancelCount: toCancel.length,
+    cancelYearly: toCancel.reduce((t,s)=>t+subYearly(s),0),
+  };
+}
+
+function addSub(){
+  const name = document.getElementById('ns-name').value.trim();
+  if (!name) { document.getElementById('ns-name').focus(); return; }
+  const amount = parseDollar(document.getElementById('ns-amount').value) || 0;
+  st.subs.push({
+    id: uid(), name, amount,
+    freq: document.getElementById('ns-freq').value,
+    renewal: document.getElementById('ns-renewal').value || '',
+    card: document.getElementById('ns-card').value || '',
+    cat: document.getElementById('ns-cat').value,
+    action: document.getElementById('ns-action').value,
+    note: document.getElementById('ns-note').value.trim(),
+  });
+  ['ns-name','ns-amount','ns-renewal','ns-note'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('ns-action').value = 'keep';
+  save(); renderSubs(); renderSubsDash();
+  document.getElementById('ns-name').focus();
+}
+function setSub(id, field, val){
+  const s = st.subs.find(x => x.id === id); if (!s) return;
+  if (field === 'amount') val = parseDollar(val) || 0;
+  if (typeof val === 'string') val = val.trim();
+  s[field] = val;
+  if (field === 'action' && val === 'cancelled') s.cancelledOn = ymd(todayMid());
+  if (field === 'action' && val !== 'cancelled') delete s.cancelledOn;
+  save(); renderSubs(); renderSubsDash();
+}
+function cycleSubPlan(id){
+  const s = st.subs.find(x => x.id === id); if (!s) return;
+  const order = ['keep','cancel','cancelled'];
+  setSub(id, 'action', order[(order.indexOf(s.action||'keep')+1) % order.length]);
+}
+function delSub(id){
+  const s = st.subs.find(x => x.id === id); if (!s) return;
+  if (!confirm(`Delete "${s.name}"?`)) return;
+  st.subs = st.subs.filter(x => x.id !== id);
+  save(); renderSubs(); renderSubsDash();
+}
+
+const PLAN_LABEL = { keep:'Keep', cancel:'⚠ Cancel', cancelled:'Cancelled' };
+function renderSubs(){
+  const tbody = document.getElementById('subs-tbody'); if (!tbody) return;
+  document.getElementById('ns-card').innerHTML = subCardOptions(document.getElementById('ns-card').value);
+  const rank = s => s.action === 'cancelled' ? 2 : 0;
+  const rows = st.subs.map(s => ({ s, n: subNext(s) }))
+    .sort((a,b) => rank(a.s) - rank(b.s) || (a.n.date ? a.n.date : Infinity) - (b.n.date ? b.n.date : Infinity) || a.s.name.localeCompare(b.s.name));
+
+  tbody.innerHTML = rows.length ? rows.map(({s, n}) => {
+    const cls = s.action === 'cancelled' ? 'cancelled' : s.action === 'cancel' ? 'flag' : '';
+    const whenCls = n.passed ? 'late' : (n.days != null && n.days <= SUB_SOON_DAYS ? 'soon' : '');
+    const rolled = n.date && s.renewal && ymd(n.date) !== s.renewal && s.action === 'keep';
+    return `<tr class="sub-row ${cls}">
+      <td><div class="td-name"><span style="font-weight:600">${escH(s.name)}</span>
+        <span style="font-size:10px;color:var(--muted)">${escH(s.cat||'')}</span></div></td>
+      <td class="c"><select class="sub-in" style="width:auto" onchange="setSub('${s.id}','freq',this.value)">
+        <option ${s.freq==='Monthly'?'selected':''}>Monthly</option><option ${s.freq==='Yearly'?'selected':''}>Yearly</option></select></td>
+      <td class="r"><input class="sub-in amt" value="${s.amount ? '$'+Number(s.amount).toFixed(2) : ''}" placeholder="$0" onchange="setSub('${s.id}','amount',this.value)"></td>
+      <td class="r" style="color:var(--muted)">${s.action==='cancelled' ? '—' : fmtC(subMonthly(s))}</td>
+      <td class="c">${s.action==='cancelled'
+          ? `<span class="sub-when">cancelled${s.cancelledOn ? ' '+escH(s.cancelledOn) : ''}</span>`
+          : `<input class="sub-in" type="date" style="width:auto" value="${escH(n.date && rolled ? ymd(n.date) : (s.renewal||''))}" onchange="setSub('${s.id}','renewal',this.value)">
+             <span class="sub-when ${whenCls}">${escH(whenText(n))}</span>`}</td>
+      <td><select class="sub-in" onchange="setSub('${s.id}','card',this.value)">${subCardOptions(s.card)}</select></td>
+      <td class="c"><button class="sub-plan ${s.action||'keep'}" title="Click to change: Keep → Cancel → Cancelled" onclick="cycleSubPlan('${s.id}')">${PLAN_LABEL[s.action||'keep']}</button></td>
+      <td><input class="sub-in" value="${escH(s.note||'')}" placeholder="—" onchange="setSub('${s.id}','note',this.value)"></td>
+      <td><button class="btn btn-red btn-sm" onclick="delSub('${s.id}')">✕</button></td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="9" style="text-align:center;padding:20px;color:var(--muted)">No subscriptions yet — add one above</td></tr>';
+
+  const t = subsTotals();
+  document.getElementById('subs-total').textContent = t.count ? `${fmt(t.monthly)}/mo` : '—';
+  document.getElementById('subs-pills').innerHTML = t.count ? `
+    <span class="pill">${t.count} active</span>
+    <span class="pill">${fmt(t.monthly)}/mo</span>
+    <span class="pill">${fmt(t.yearly)}/yr</span>
+    ${t.cancelCount ? `<span class="pill" style="background:var(--red-lite);color:var(--red)">${t.cancelCount} to cancel · saves ${fmt(t.cancelYearly)}/yr</span>` : ''}` : '';
+}
+
+function renderSubsDash(){
+  const box = document.getElementById('subs-dash'); if (!box) return;
+  if (!Array.isArray(st.subs) || !st.subs.length) { box.style.display = 'none'; return; }
+  const t = subsTotals();
+  document.getElementById('subs-dash-sum').textContent = `${fmt(t.monthly)}/mo · ${fmt(t.yearly)}/yr · ${t.count} active`;
+
+  const withNext = st.subs.map(s => ({ s, n: subNext(s) }));
+  const cancel = withNext.filter(x => x.s.action === 'cancel')
+    .sort((a,b) => (a.n.date||Infinity) - (b.n.date||Infinity));
+  const upcoming = withNext.filter(x => x.s.action === 'keep' && x.n.days != null && x.n.days <= 30)
+    .sort((a,b) => a.n.days - b.n.days);
+
+  let h = '';
+  if (cancel.length) {
+    h += `<div class="subs-panel alert"><h4 style="color:var(--red)">⚠ Cancel before renewal · saves ${fmt(t.cancelYearly)}/yr</h4>` +
+      cancel.map(({s,n}) => `<div class="subs-li">
+        <div><b>${escH(s.name)}</b> <span style="color:var(--muted)">${fmtC(s.amount)}/${s.freq==='Yearly'?'yr':'mo'}</span>
+          <span class="sub-when ${n.passed?'late':(n.days!=null&&n.days<=SUB_SOON_DAYS?'soon':'')}">${n.date ? `${n.passed ? 'Renewal was' : 'Renews'} ${fmtShortDate(n.date)} · ${escH(whenText(n))}` : 'Set a renewal date'}${s.note ? ' · '+escH(s.note) : ''}</span></div>
+        <button class="btn btn-ghost btn-sm" onclick="setSub('${s.id}','action','cancelled')">Mark cancelled</button>
+      </div>`).join('') + `</div>`;
+  }
+  h += `<div class="subs-panel"><h4>Renewing in the next 30 days</h4>` +
+    (upcoming.length ? upcoming.map(({s,n}) => `<div class="subs-li">
+        <div><b>${escH(s.name)}</b><span class="sub-when ${n.days<=3?'soon':''}">${fmtShortDate(n.date)} · ${escH(whenText(n))} · ${escH(subCardName(s))}</span></div>
+        <b>${fmtC(s.amount)}</b></div>`).join('')
+      : `<div style="font-size:12px;color:var(--muted)">Nothing renews in the next 30 days.</div>`) + `</div>`;
+  document.getElementById('subs-dash-body').innerHTML = h;
+  box.style.display = '';
+}
+
+// Compact version for the Live Share payload / viewer
+function subsSummary(){
+  if (!Array.isArray(st.subs) || !st.subs.length) return null;
+  const t = subsTotals();
+  const items = st.subs.filter(s => s.action !== 'cancelled').map(s => {
+    const n = subNext(s);
+    return { name: s.name, amount: Number(s.amount)||0, freq: s.freq, action: s.action||'keep', next: n.date ? ymd(n.date) : '', note: s.note||'' };
+  });
+  return { monthly: t.monthly, yearly: t.yearly, cancelYearly: t.cancelYearly, items };
+}
+function renderViewerSubs(sub){
+  const el = document.getElementById('vw-subs'); if (!el) return;
+  if (!sub || !sub.items?.length) { el.style.display = 'none'; return; }
+  const today = todayMid();
+  const daysTo = v => { const d = parseYMD(v); return d ? Math.round((d - today)/86400000) : null; };
+  const cancel = sub.items.filter(i => i.action === 'cancel');
+  const soon = sub.items.filter(i => i.action === 'keep' && (daysTo(i.next) ?? 999) <= 30).sort((a,b) => daysTo(a.next) - daysTo(b.next));
+  let h = `<div style="font-size:14px;font-weight:800;margin-bottom:10px">Subscriptions <span style="font-size:11px;color:var(--muted);font-weight:500">${fmt(sub.monthly)}/mo · ${fmt(sub.yearly)}/yr</span></div><div class="subs-dash-grid">`;
+  if (cancel.length) h += `<div class="subs-panel alert"><h4 style="color:var(--red)">⚠ To cancel before renewal</h4>` + cancel.map(i => {
+    const d = daysTo(i.next);
+    return `<div class="subs-li"><div><b>${escH(i.name)}</b><span class="sub-when ${d!=null&&d<0?'late':'soon'}">${i.next ? `Renews ${escH(i.next)}${d!=null?` · ${d<0?`${-d} days ago`:`in ${d} days`}`:''}` : 'No renewal date'}</span></div><b>${fmtC(i.amount)}</b></div>`;
+  }).join('') + `</div>`;
+  h += `<div class="subs-panel"><h4>Renewing in the next 30 days</h4>` + (soon.length ? soon.map(i =>
+    `<div class="subs-li"><div><b>${escH(i.name)}</b><span class="sub-when">${escH(i.next)} · in ${daysTo(i.next)} days</span></div><b>${fmtC(i.amount)}</b></div>`).join('')
+    : `<div style="font-size:12px;color:var(--muted)">Nothing renews in the next 30 days.</div>`) + `</div></div>`;
+  el.innerHTML = h; el.style.display = '';
+}
+
 function showView(name){
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
@@ -2168,6 +2467,21 @@ function generateInsights(){
       icon: severity,
       title: `Pay off ${urgent.name} by ${urgent.monthLabel}`,
       body: `You have ${fmt(urgent.remaining)} left on your 0% APR balance with ${urgent.monthsLeft} month${urgent.monthsLeft!==1?'s':''} remaining. You need to pay ${fmt(Math.ceil(urgent.monthlyNeeded))}/month to clear it before interest kicks in. You're ${pct}% of the way there — keep going.`
+    });
+  }
+
+  // ── Subscriptions flagged to cancel ──────────────────────────
+  const subCancel = (st.subs||[]).filter(s => s.action === 'cancel').map(s => ({ s, n: subNext(s) }))
+    .filter(x => x.n.date).sort((a,b) => a.n.days - b.n.days);
+  if (subCancel.length) {
+    const { s, n } = subCancel[0];
+    candidates.push({
+      priority: n.passed ? 95 : n.days <= 7 ? 90 : n.days <= SUB_SOON_DAYS ? 70 : 35,
+      icon: n.passed || n.days <= 7 ? '🔴' : '🟡',
+      title: n.passed ? `Check whether ${s.name} renewed` : `Cancel ${s.name} before ${fmtShortDate(n.date)}`,
+      body: n.passed
+        ? `${s.name} was marked to cancel, but its renewal date (${fmtShortDate(n.date)}) has passed. Check for a ${fmtC(s.amount)} charge on ${subCardName(s)} and ask for a refund if it renewed.`
+        : `${s.name} renews ${whenText(n)} for ${fmtC(s.amount)}${s.freq==='Yearly'?' (yearly)':''}. Cancelling it saves ${fmt(subYearly(s))}/yr.${subCancel.length>1 ? ` ${subCancel.length-1} more subscription${subCancel.length>2?'s are':' is'} also marked to cancel.` : ''}`
     });
   }
 
@@ -2284,7 +2598,7 @@ function renderAIInsightsBlock(){ generateInsights(); }
 // ═══════════════════════════════════════════════════════════════
 //  RENDER ALL
 // ═══════════════════════════════════════════════════════════════
-function renderAll(){ renderCards(); renderBills(); renderAccounts(); updateDashboard(); updateBackupBtn(); }
+function renderAll(){ if(!Array.isArray(st.subs)) st.subs=[]; renderCards(); renderBills(); renderAccounts(); renderSubs(); updateDashboard(); updateBackupBtn(); }
 
 // ═══════════════════════════════════════════════════════════════
 //  SHARE & VIEWER
@@ -2329,6 +2643,7 @@ function buildSharePayload() {
     cash, stmt, curr, invest, bills, net, netWorth, cashPct, ccPaid, billsPaid,
     cashCount: st.setup.cash.length, cardCount: st.setup.cards.length, investCount: st.setup.invest.length,
     cards: cardBreakdown, billDetails: billBreakdown, cashAccounts: cashBreakdown, investAccounts: investBreakdown,
+    subs: subsSummary(),
   };
 }
 
@@ -2598,6 +2913,7 @@ function refreshViewer() {
 
 function showViewer(d, isLive) {
   document.getElementById('viewer').style.display = 'block';
+  try { renderViewerSubs(d.subs); } catch(e) { console.error('viewer subs', e); }
   const ts = d.ts ? new Date(d.ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
   document.getElementById('vw-timestamp').textContent = isLive ? '' : (ts ? `As of ${ts}` : '');
   document.getElementById('vw-title').textContent = d.cycle ? d.cycle.split('·')[0].trim() : 'Financial Overview';
@@ -2920,10 +3236,10 @@ function isValidState(s) {
 }
 function stateCounts(s) {
   return `${s.setup.cards.length} cards, ${s.setup.bills.length} bills, ${s.setup.cash.length} cash accounts, ` +
-         `${s.setup.invest.length} investment accounts, ${Object.keys(s.cycles).length} cycles`;
+         `${s.setup.invest.length} investment accounts, ${(s.subs||[]).length} subscriptions, ${Object.keys(s.cycles).length} cycles`;
 }
 function stateHasData(s) {
-  return s.setup.cards.length + s.setup.bills.length + s.setup.cash.length + s.setup.invest.length > 0;
+  return s.setup.cards.length + s.setup.bills.length + s.setup.cash.length + s.setup.invest.length + (s.subs||[]).length > 0;
 }
 function fmtAgo(iso) {
   if (!iso) return 'never';
@@ -3012,6 +3328,7 @@ function applyRestoredState(s, source, extraNote) {
   st = s;
   if (!st.backupGistId && keepCloud.backupGistId) st.backupGistId = keepCloud.backupGistId;
   if (keepCloud.cloudBackup) st.cloudBackup = true;
+  if (!Array.isArray(st.subs)) st.subs = [];
   ensureCycle();
   save();
   renderSetup(); renderAll(); renderAIInsightsBlock();
