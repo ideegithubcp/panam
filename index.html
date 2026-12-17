@@ -303,6 +303,22 @@ select.inp{cursor:pointer}
 .cycle-opt{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;cursor:pointer;border:1px solid transparent;margin-bottom:5px}
 .cycle-opt:hover{background:var(--bg)}
 .cycle-opt.active{border-color:var(--accent);background:var(--accent-lite)}
+/* ── SMART INSIGHTS ── */
+.ins-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.ins-head{display:flex;align-items:flex-start;gap:10px}
+.ins-icon{font-size:18px;flex-shrink:0;line-height:1.4}
+.ins-cat{font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--muted)}
+.ins-title{font-size:13px;font-weight:800;line-height:1.3}
+.ins-body{font-size:12px;line-height:1.6;color:var(--muted);margin:0}
+.ins-save{font-size:11px;font-weight:700;color:var(--green)}
+.ins-ev summary{font-size:10px;font-weight:700;color:var(--accent);cursor:pointer;list-style:none}
+.ins-ev summary::before{content:'▸ '}.ins-ev[open] summary::before{content:'▾ '}
+.ins-ev ul{margin:6px 0 0;padding-left:16px;font-size:11px;color:var(--muted);line-height:1.55}
+@keyframes insflash{0%{opacity:.35}100%{opacity:1}}
+.ins-flash .ins-card{animation:insflash .45s ease}
+.setup-extra{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;width:100%;padding-left:46px}
+.setup-extra label{font-size:10px;color:var(--muted);display:flex;align-items:center;gap:4px;white-space:nowrap}
+.setup-extra input[type=text]{font-size:11px;padding:3px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);width:64px;text-align:right}
 /* ── SUBSCRIPTIONS ── */
 .sub-form{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:12px 16px 16px}
 .sub-form label{display:flex;flex-direction:column;gap:4px;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
@@ -624,11 +640,14 @@ select.inp{cursor:pointer}
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px">
           <div>
             <span style="font-size:14px;font-weight:800;letter-spacing:-.2px">Smart Insights</span>
-            <span style="font-size:11px;color:var(--muted);margin-left:8px">3 things to act on right now</span>
+            <span style="font-size:11px;color:var(--muted);margin-left:8px" id="ins-meta">Computed from your Panam data only</span>
           </div>
-          <button onclick="generateInsights()" style="padding:6px 14px;border-radius:8px;border:none;background:var(--accent);color:#fff;font-size:12px;font-weight:600;cursor:pointer">✦ Refresh</button>
+          <div style="display:flex;gap:6px">
+            <button id="ins-more" class="btn btn-ghost btn-sm" style="display:none" onclick="toggleInsightsAll()">Show all</button>
+            <button onclick="generateInsights(true)" style="padding:6px 14px;border-radius:8px;border:none;background:var(--accent);color:#fff;font-size:12px;font-weight:600;cursor:pointer">✦ Refresh</button>
+          </div>
         </div>
-        <div id="ai-insights-out" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px"></div>
+        <div id="ai-insights-out" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px"></div>
       </div>
 
       <!-- empty state shown before any data -->
@@ -1528,10 +1547,22 @@ function renderSetupCards(){
           <button class="btn btn-ghost btn-sm" onclick="move('cards',${i},-1)">↑</button>
           <button class="btn btn-ghost btn-sm" onclick="move('cards',${i},1)">↓</button>
           <button class="btn btn-red btn-sm" onclick="delCard('${c.id}')">✕</button>
+        </div>
+        <div class="setup-extra">
+          <label>APR %<input type="text" value="${escH(c.apr||'')}" placeholder="—" onchange="setSetupField('cards','${c.id}','apr',this.value)"></label>
+          <label>Annual fee<input type="text" value="${escH(c.fee??'')}" placeholder="$0" onchange="setSetupField('cards','${c.id}','fee',this.value)"></label>
+          <label>Limit<input type="text" value="${escH(c.limit||'')}" placeholder="—" onchange="setSetupField('cards','${c.id}','limit',this.value)"></label>
+          ${c.aprEnd ? `<label title="Store-card promos often charge all back interest if not paid in full by the deadline"><input type="checkbox" ${c.deferred?'checked':''} onchange="setSetupField('cards','${c.id}','deferred',this.checked)">Deferred interest</label>` : ''}
         </div></div>`).join('')
     : '<div style="padding:14px;text-align:center;color:var(--muted);font-size:12px">No cards yet</div>';
 }
 
+function setSetupField(kind, id, field, val){
+  const item = st.setup[kind]?.find(x => x.id === id); if (!item) return;
+  if (typeof val === 'string') val = val.trim();
+  if (val === '' || val === false) delete item[field]; else item[field] = val;
+  save(); generateInsights();
+}
 function setCardApr(id, field, val){
   const c=st.setup.cards.find(x=>x.id===id); if(!c) return;
   if(field==='aprEnd'){ val=(val||'').trim(); c.aprEnd = aprEndKey(val) || val; }
@@ -1586,6 +1617,7 @@ function renderSetupAccounts(kind){
     ? items.map((a,i)=>`<div class="setup-item">
         <div class="color-swatch" style="background:${a.color}">${initials(a.name)}</div>
         <div class="item-meta"><div class="item-name">${a.name}</div><div class="item-sub">${a.type}</div></div>
+        ${key==='cash' ? `<label style="font-size:10px;color:var(--muted);display:flex;align-items:center;gap:4px;margin-left:auto">APY %<input type="text" value="${escH(a.apy||'')}" placeholder="—" style="font-size:11px;padding:3px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);width:56px;text-align:right" onchange="setSetupField('cash','${a.id}','apy',this.value)"></label>` : ''}
         <div class="item-actions">
           <button class="btn btn-ghost btn-sm" onclick="move('${key}',${i},-1)">↑</button>
           <button class="btn btn-ghost btn-sm" onclick="move('${key}',${i},1)">↓</button>
@@ -1934,6 +1966,7 @@ function updateDashboard(){
   try { renderCycleBudget(); } catch(e){ console.error('cycle budget', e); }
   try { renderAprTracker(); } catch(e){ console.error('0% APR tracker', e); }
   try { renderSubsDash(); } catch(e){ console.error('subscriptions', e); }
+  try { generateInsights(); } catch(e){ console.error('insights', e); }
   if(typeof Chart === 'undefined'){
     // CDN blocked/offline: keep the rest of the dashboard working
     window.Chart = Object.assign(function(){ return { destroy(){} }; }, { defaults: { font: {} } });
@@ -2313,7 +2346,7 @@ function setSub(id, field, val){
   s[field] = val;
   if (field === 'action' && val === 'cancelled') s.cancelledOn = ymd(todayMid());
   if (field === 'action' && val !== 'cancelled') delete s.cancelledOn;
-  save(); renderSubs(); renderSubsDash();
+  save(); renderSubs(); renderSubsDash(); generateInsights();
 }
 function cycleSubPlan(id){
   const s = st.subs.find(x => x.id === id); if (!s) return;
@@ -2435,163 +2468,366 @@ function showView(name){
 // ═══════════════════════════════════════════════════════════════
 //  SMART INSIGHTS  (local analysis, no API needed)
 // ═══════════════════════════════════════════════════════════════
-function generateInsights(){
-  const {cash, stmt, curr, invest, bills, ccPaid, billsPaid} = calcTotals();
-  const netWorth = cash + invest - stmt;
-  const now = new Date();
-  const candidates = [];
+// ═══════════════════════════════════════════════════════════════
+//  SMART INSIGHTS — rule-based, computed only from data in Panam.
+//  Every insight carries the numbers it was derived from ("evidence").
+//  Nothing is estimated from outside data: where an input is missing
+//  (APR, APY, annual fee, limit) the insight says what to add instead.
+// ═══════════════════════════════════════════════════════════════
+const INS = {
+  DUE_SOON_DAYS: 7,
+  SPIKE_PCT: 0.25,          // month vs. average
+  BILL_SPIKE_MIN: 20,       // $ minimum for a bill spike
+  DORMANT_MONTHS: 5,
+  BUFFER_MONTHS: 1.5,       // checking buffer kept before suggesting a move to savings
+};
+const pd = v => parseDollar(v) || 0;
+const pct = v => { const n = parseFloat(String(v ?? '').replace(/[%\s]/g,'')); return isFinite(n) && n > 0 ? n : null; };
+const money0 = n => fmt(Math.round(n));
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-  // ── 0% APR urgency ──────────────────────────────────────────
-  const aprCards = st.setup.cards
-    .filter(c => c.aprEnd && parseAprEnd(c.aprEnd))
-    .map(c => {
-      const {year:ey, month:em} = parseAprEnd(c.aprEnd);
-      const deadline = new Date(ey, em, 1);
-      const monthsLeft = Math.max(0, Math.ceil((deadline - now) / (1000*60*60*24*30.44)));
-      const startBal = parseDollar(c.aprBal) || 0;
-      const paidSoFar = c.aprPaid || 0;
-      const remaining = Math.max(0, startBal - paidSoFar);
-      const monthlyNeeded = monthsLeft > 0 ? remaining / monthsLeft : remaining;
-      const monthLabel = new Date(ey, em-1, 1).toLocaleDateString('en-US',{month:'short',year:'numeric'});
-      return { name:c.name, remaining, monthsLeft, monthlyNeeded, monthLabel, paidSoFar, startBal };
-    })
-    .filter(c => c.remaining > 0)
-    .sort((a,b) => a.monthsLeft - b.monthsLeft);
-
-  if(aprCards.length){
-    const urgent = aprCards[0];
-    const pct = urgent.startBal > 0 ? Math.round((urgent.paidSoFar/urgent.startBal)*100) : 0;
-    const severity = urgent.monthsLeft <= 3 ? '🔴' : urgent.monthsLeft <= 6 ? '🟡' : '🟢';
-    candidates.push({
-      priority: urgent.monthsLeft <= 3 ? 100 : urgent.monthsLeft <= 6 ? 60 : 30,
-      icon: severity,
-      title: `Pay off ${urgent.name} by ${urgent.monthLabel}`,
-      body: `You have ${fmt(urgent.remaining)} left on your 0% APR balance with ${urgent.monthsLeft} month${urgent.monthsLeft!==1?'s':''} remaining. You need to pay ${fmt(Math.ceil(urgent.monthlyNeeded))}/month to clear it before interest kicks in. You're ${pct}% of the way there — keep going.`
-    });
-  }
-
-  // ── Subscriptions flagged to cancel ──────────────────────────
-  const subCancel = (st.subs||[]).filter(s => s.action === 'cancel').map(s => ({ s, n: subNext(s) }))
-    .filter(x => x.n.date).sort((a,b) => a.n.days - b.n.days);
-  if (subCancel.length) {
-    const { s, n } = subCancel[0];
-    candidates.push({
-      priority: n.passed ? 95 : n.days <= 7 ? 90 : n.days <= SUB_SOON_DAYS ? 70 : 35,
-      icon: n.passed || n.days <= 7 ? '🔴' : '🟡',
-      title: n.passed ? `Check whether ${s.name} renewed` : `Cancel ${s.name} before ${fmtShortDate(n.date)}`,
-      body: n.passed
-        ? `${s.name} was marked to cancel, but its renewal date (${fmtShortDate(n.date)}) has passed. Check for a ${fmtC(s.amount)} charge on ${subCardName(s)} and ask for a refund if it renewed.`
-        : `${s.name} renews ${whenText(n)} for ${fmtC(s.amount)}${s.freq==='Yearly'?' (yearly)':''}. Cancelling it saves ${fmt(subYearly(s))}/yr.${subCancel.length>1 ? ` ${subCancel.length-1} more subscription${subCancel.length>2?'s are':' is'} also marked to cancel.` : ''}`
-    });
-  }
-
-  // ── Cash coverage of debt ────────────────────────────────────
-  if(stmt > 0 && cash > 0){
-    const coverageRatio = cash / stmt;
-    if(coverageRatio < 0.5){
-      candidates.push({
-        priority: 85,
-        icon: '🔴',
-        title: 'Low cash vs. statement debt',
-        body: `Your cash (${fmt(cash)}) covers only ${Math.round(coverageRatio*100)}% of your total statement balance (${fmt(stmt)}). Consider pausing discretionary spending until cash covers at least 1× your monthly debt obligations — this protects you from a missed payment.`
-      });
-    } else if(coverageRatio < 1){
-      candidates.push({
-        priority: 50,
-        icon: '🟡',
-        title: 'Build cash buffer to match debt',
-        body: `Your cash (${fmt(cash)}) is ${Math.round(coverageRatio*100)}% of your statement debt (${fmt(stmt)}). Aim to keep cash above your total monthly statements so one bad month doesn't force you into carrying a balance.`
-      });
-    } else {
-      candidates.push({
-        priority: 20,
-        icon: '🟢',
-        title: 'Strong cash coverage — stay there',
-        body: `Your cash (${fmt(cash)}) exceeds your total statement balance (${fmt(stmt)}) — a healthy ${Math.round(coverageRatio*100)}% coverage ratio. Maintain this buffer before increasing investment contributions.`
-      });
-    }
-  }
-
-  // ── Unpaid cards this cycle ──────────────────────────────────
-  const unpaidCards = st.setup.cards.filter(c => {
-    const d = cycleData('cards',c.id);
-    return (d.status==='unpaid'||d.status==='upcoming') && parseDollar(d.stmt)>0;
-  });
-  if(unpaidCards.length){
-    const dueNames = unpaidCards.map(c=>{
-      const d=cycleData('cards',c.id);
-      return `${c.name} (${fmt(parseDollar(d.stmt))})`;
-    }).join(', ');
-    const totalUnpaid = unpaidCards.reduce((s,c)=>s+(parseDollar(cycleData('cards',c.id).stmt)||0),0);
-    candidates.push({
-      priority: 70,
-      icon: '⚠️',
-      title: `${unpaidCards.length} card${unpaidCards.length>1?'s':''} still unpaid this cycle`,
-      body: `${dueNames} — totalling ${fmt(totalUnpaid)} — haven't been marked paid this cycle. Mark them paid once the payment clears so your dashboard stays accurate and the 0% payoff tracker updates.`
-    });
-  }
-
-  // ── Current vs statement gap (new spending) ──────────────────
-  if(curr > stmt && stmt > 0){
-    const gap = curr - stmt;
-    candidates.push({
-      priority: 45,
-      icon: '🟡',
-      title: 'New spending above statement',
-      body: `Your live balance (${fmt(curr)}) is ${fmt(gap)} above your statement balance (${fmt(stmt)}), meaning you've already added new charges this cycle beyond what's due. Watch this gap — if it grows faster than your payments, your debt rises each month.`
-    });
-  }
-
-  // ── Investment vs net worth ──────────────────────────────────
-  if(invest > 0 && netWorth > 0){
-    const investPct = Math.round((invest/netWorth)*100);
-    if(investPct < 20 && cash > stmt * 1.5){
-      candidates.push({
-        priority: 25,
-        icon: '📈',
-        title: 'Redirect excess cash to investments',
-        body: `Your cash (${fmt(cash)}) is ${Math.round(cash/stmt*100)}% of your debt — well covered. Investments are ${investPct}% of your net worth (${fmt(netWorth)}). With your buffer solid, consider routing surplus cash into investments for long-term growth.`
-      });
-    }
-  }
-
-  // ── Bills unpaid ─────────────────────────────────────────────
-  const unpaidBills = st.setup.bills.filter(b => {
-    const d = cycleData('bills',b.id);
-    return (d.status==='unpaid'||d.status==='upcoming') && parseDollar(d.amount)>0;
-  });
-  if(unpaidBills.length && !unpaidCards.length){ // avoid double-urgency
-    const totalBills = unpaidBills.reduce((s,b)=>s+(parseDollar(cycleData('bills',b.id).amount)||0),0);
-    candidates.push({
-      priority: 40,
-      icon: '🧾',
-      title: `${unpaidBills.length} bill${unpaidBills.length>1?'s':''} pending this cycle`,
-      body: `${unpaidBills.map(b=>b.name).join(', ')} totalling ${fmt(totalBills)} are still unpaid this cycle. Mark them paid as they clear to keep your bills-paid tracker accurate.`
-    });
-  }
-
-  // ── Fallback if no data ──────────────────────────────────────
-  if(!candidates.length){
-    candidates.push(
-      {priority:1,icon:'💡',title:'Enter your card balances',body:'Head to Credit Cards and enter your statement balance, current balance, and due date for each card. The dashboard updates instantly.'},
-      {priority:1,icon:'📊',title:'Add bills and accounts',body:'Add your recurring bills and cash/investment accounts in Setup so your net worth and coverage ratio are accurate.'},
-      {priority:1,icon:'🎯',title:'Set 0% APR deadlines',body:'For any card with a 0% promo period, set the APR end date in Setup. The payoff tracker will show exactly how much to pay each month.'}
-    );
-  }
-
-  // Pick top 3 by priority
-  const top3 = candidates.sort((a,b)=>b.priority-a.priority).slice(0,3);
-
-  const out = document.getElementById('ai-insights-out');
-  out.innerHTML = top3.map(ins=>`
-    <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:8px">
-      <div style="display:flex;align-items:flex-start;gap:10px">
-        <span style="font-size:18px;flex-shrink:0;line-height:1.4">${ins.icon}</span>
-        <span style="font-size:13px;font-weight:800;line-height:1.3">${ins.title}</span>
-      </div>
-      <p style="font-size:12px;line-height:1.65;color:var(--muted);margin:0">${ins.body}</p>
-    </div>`).join('');
+function cycleStart(id){ const [y,m,c] = id.split('-'); return new Date(+y, +m-1, c === 'c1' ? 1 : 16); }
+function monthKeyOf(id){ return id.slice(0,7); }
+function monthLabelOf(mk){ const [y,m] = mk.split('-'); return new Date(+y, +m-1, 1).toLocaleDateString('en-US',{month:'short',year:'numeric'}); }
+// A cycle's amount for a card/bill: marking Paid moves the amount into paidAmt and zeroes stmt/amount
+function cardStmtOf(d){ if(!d) return 0; return (d.status === 'paid' || d.status === 'auto') ? (pd(d.paidAmt) || pd(d.stmt)) : pd(d.stmt); }
+function billAmtOf(d){ if(!d) return 0; return (d.status === 'paid' || d.status === 'auto') ? (pd(d.paidAmt) || pd(d.amount)) : pd(d.amount); }
+// MM-DD due date → actual date, relative to the cycle it was entered in
+function dueDateFor(cid, mmdd){
+  const m = String(mmdd || '').match(/^(\d{1,2})[-\/](\d{1,2})$/); if (!m) return null;
+  const start = cycleStart(cid);
+  let d = new Date(start.getFullYear(), +m[1]-1, +m[2]);
+  if (d < new Date(start.getFullYear(), start.getMonth() - 2, 1)) d.setFullYear(d.getFullYear() + 1);  // Dec cycle, Jan due
+  return d;
 }
+function daysFromToday(d){ return Math.round((d - todayMid()) / 86400000); }
+
+// Month-level history built from all cycles (both cycles of a month are summed)
+function buildHistory(){
+  const ids = Object.keys(st.cycles || {}).sort();
+  const months = {};
+  const last = { cash:{}, inv:{}, owed:{} };
+  for (const id of ids) {
+    const mk = monthKeyOf(id), cd = st.cycles[id] || {};
+    const M = months[mk] || (months[mk] = { cards:0, bills:0, perCard:{}, perBill:{}, cardsEntered:0, billsEntered:0, cash:null, invest:null, stmtByCard:{} });
+    for (const c of st.setup.cards) {
+      const d = cd.cards?.[c.id]; const v = cardStmtOf(d);
+      if (v) { M.cards += v; M.perCard[c.id] = (M.perCard[c.id] || 0) + v; M.cardsEntered++; }
+    }
+    for (const b of st.setup.bills) {
+      const d = cd.bills?.[b.id]; const v = billAmtOf(d);
+      if (v) { M.bills += v; M.perBill[b.id] = (M.perBill[b.id] || 0) + v; M.billsEntered++; }
+    }
+    // Balances: carry each account's last known value forward, so a cycle with
+    // only some balances entered doesn't distort the month's net worth
+    let touched = false;
+    for (const a of st.setup.cash)   { const v = cd.cash?.[a.id]?.balance;   if (v !== undefined && v !== '') { last.cash[a.id] = pd(v); touched = true; } }
+    for (const a of st.setup.invest) { const v = cd.invest?.[a.id]?.balance; if (v !== undefined && v !== '') { last.inv[a.id] = pd(v); touched = true; } }
+    for (const c of st.setup.cards)  { const v = cd.cards?.[c.id]?.curr;     if (v !== undefined && v !== '') { last.owed[c.id] = pd(v); touched = true; } }
+    if (touched) {
+      const sum = o => Object.values(o).reduce((t,v) => t + v, 0);
+      M.cash = sum(last.cash); M.invest = sum(last.inv); M.owed = sum(last.owed);
+      M.netWorth = M.cash + M.invest - M.owed; M.balCycle = id;
+    }
+  }
+  const keys = Object.keys(months).sort();
+  return { ids, months, keys };
+}
+// Card activity per month: any statement, current-balance change or payment
+function cardActiveMonths(cardId){
+  const ids = Object.keys(st.cycles || {}).sort();
+  const seen = new Set(), withData = new Set(); let prevCurr = null;
+  for (const id of ids) {
+    const d = st.cycles[id]?.cards?.[cardId]; if (!d) continue;
+    const mk = monthKeyOf(id), curr = pd(d.curr);
+    if (d.stmt !== undefined || d.curr !== undefined) withData.add(mk);
+    if (cardStmtOf(d) > 0 || (prevCurr !== null && curr !== prevCurr) || pd(d.paidAmt) > 0) seen.add(mk);
+    prevCurr = curr;
+  }
+  return { active: seen, tracked: withData };
+}
+// Same numbers as the 0% APR tracker, so both always agree
+function aprStatus(c){
+  const p = parseAprEnd(c.aprEnd); if (!p) return null;
+  const cid = st.activeCycle;
+  const currCycle = pd(st.cycles?.[cid]?.cards?.[c.id]?.curr);
+  const startBal = pd(c.aprBal) || currCycle;
+  const paidSoFar = c.aprPaid != null ? Math.min(c.aprPaid, startBal) : Math.max(0, startBal - currCycle);
+  const remaining = Math.max(0, startBal - paidSoFar);
+  const deadline = new Date(p.year, p.month, 1);
+  const monthsLeft = Math.max(0, Math.ceil((deadline - new Date()) / (1000*60*60*24*30.44)));
+  const monthlyNeeded = monthsLeft > 0 ? remaining / monthsLeft : remaining;
+  const endLabel = new Date(p.year, p.month-1, 1).toLocaleDateString('en-US',{month:'short',year:'numeric'});
+  return { startBal, paidSoFar, remaining, monthsLeft, monthlyNeeded, endLabel, currCycle };
+}
+// Payments marked Paid on a card over the last N months (from cycle history)
+function paidOverMonths(cardId, n){
+  const cutoff = new Date(); cutoff.setMonth(cutoff.getMonth() - n);
+  let total = 0, months = new Set();
+  for (const id of Object.keys(st.cycles || {})) {
+    if (cycleStart(id) < cutoff) continue;
+    const d = st.cycles[id]?.cards?.[cardId];
+    if (d && (d.status === 'paid' || d.status === 'auto') && pd(d.paidAmt)) { total += pd(d.paidAmt); months.add(monthKeyOf(id)); }
+  }
+  return { total, months: months.size };
+}
+
+function computeInsights(){
+  const out = [];
+  const add = o => out.push(Object.assign({ evidence: [], savings: 0 }, o));
+  const H = buildHistory();
+  const cid = st.activeCycle;
+  const cd = (cid && st.cycles[cid]) || {};
+  const { cash, stmt, curr, invest, bills } = calcTotals();
+
+  // Monthly outflow: average of complete months with card or bill data (excluding the current month)
+  const curMk = ymd(todayMid()).slice(0,7);
+  const pastMonths = H.keys.filter(k => k < curMk && (H.months[k].cards + H.months[k].bills) > 0).slice(-6);
+  const avgOutflow = pastMonths.length ? pastMonths.reduce((t,k) => t + H.months[k].cards + H.months[k].bills, 0) / pastMonths.length : 0;
+  const outflowBasis = pastMonths.length ? `avg of ${plural(pastMonths.length,'month')} (${monthLabelOf(pastMonths[0])}–${monthLabelOf(pastMonths[pastMonths.length-1])}) of card statements + bills = ${money0(avgOutflow)}/mo` : '';
+  const checkingAccts = st.setup.cash.filter(a => a.type === 'Checking');
+  const savingsAccts  = st.setup.cash.filter(a => a.type !== 'Checking');
+  const balOf = a => pd(cd.cash?.[a.id]?.balance);
+  const checking = checkingAccts.reduce((t,a) => t + balOf(a), 0);
+
+  // ── 1. Past-due and due-soon payments ──────────────────────
+  const dueItems = [];
+  for (const c of st.setup.cards) {
+    const d = cd.cards?.[c.id]; if (!d || d.status === 'paid' || d.status === 'auto') continue;
+    const amt = pd(d.stmt); const due = dueDateFor(cid, d.due);
+    if (amt > 0 && due) dueItems.push({ kind:'card', name:c.name, amt, min: pd(d.minDue), due, days: daysFromToday(due), apr: pct(c.apr), promo: !!aprStatus(c)?.remaining });
+  }
+  for (const b of st.setup.bills) {
+    const d = cd.bills?.[b.id]; if (!d || d.status === 'paid' || d.status === 'auto') continue;
+    const amt = pd(d.amount); const due = dueDateFor(cid, d.due);
+    if (amt > 0 && due) dueItems.push({ kind:'bill', name:b.name, amt, due, days: daysFromToday(due) });
+  }
+  const overdue = dueItems.filter(x => x.days < 0).sort((a,b) => a.days - b.days);
+  if (overdue.length) {
+    const total = overdue.reduce((t,x) => t + x.amt, 0);
+    const interest = overdue.filter(x => x.kind === 'card' && x.apr && !x.promo).reduce((t,x) => t + x.amt * x.apr / 100 / 12, 0);
+    add({ id:'overdue', priority:100, icon:'🔴', cat:'Payments',
+      title: `${plural(overdue.length,'payment')} past due — ${money0(total)}`,
+      body: `${overdue.map(x => `${x.name} ${fmt(x.amt)} (due ${fmtShortDate(x.due)})`).join(', ')}. If these are already paid, mark them Paid; if not, pay today to avoid late fees${interest ? ` and about ${fmtC(interest)}/month in interest` : ' and interest'}.`,
+      evidence: overdue.map(x => `${x.name}: ${fmt(x.amt)} unpaid, due ${fmtShortDate(x.due)} (${-x.days} days ago)`) });
+  }
+  const soon = dueItems.filter(x => x.days >= 0 && x.days <= INS.DUE_SOON_DAYS).sort((a,b) => a.days - b.days);
+  if (soon.length) {
+    const total = soon.reduce((t,x) => t + x.amt, 0);
+    const short = checkingAccts.length && checking < total;
+    add({ id:'duesoon', priority: short ? 92 : 65, icon: short ? '🔴' : '🗓️', cat:'Payments',
+      title: short ? `Checking is ${money0(total - checking)} short for payments due this week` : `${money0(total)} due in the next ${INS.DUE_SOON_DAYS} days`,
+      body: `${soon.map(x => `${x.name} ${fmt(x.amt)} ${x.days === 0 ? 'today' : x.days === 1 ? 'tomorrow' : 'in ' + x.days + ' days'}`).join(', ')}.` +
+        (short ? ` Your checking balance is ${money0(checking)}; move ${money0(total - checking)} from savings before the first due date.` : checkingAccts.length ? ` Checking (${money0(checking)}) covers it.` : ''),
+      evidence: [...soon.map(x => `${x.name}: ${fmt(x.amt)} due ${fmtShortDate(x.due)}`), checkingAccts.length ? `Checking balance this cycle: ${money0(checking)}` : 'No Checking account set up'] });
+  }
+
+  // ── 2. 0% APR promos: pace vs. deadline ─────────────────────
+  for (const c of st.setup.cards) {
+    const a = aprStatus(c); if (!a || a.remaining <= 0) continue;
+    const pace = paidOverMonths(c.id, 6);
+    const perMonth = pace.months ? pace.total / Math.max(pace.months, 1) : 0;
+    const projected = perMonth * a.monthsLeft;
+    const shortfall = Math.max(0, a.remaining - projected);
+    const apr = pct(c.apr);
+    const ev = [`0% ends ${a.endLabel} (${plural(a.monthsLeft,'month')} left)`, `Start balance ${fmt(a.startBal)}, paid ${fmt(a.paidSoFar)}, remaining ${fmt(a.remaining)}`,
+      `Needed: ${fmt(Math.ceil(a.monthlyNeeded))}/month`];
+    if (pace.months) ev.push(`Your pace: ${fmt(Math.round(perMonth))}/month (payments marked Paid in the last 6 months)`);
+    if (apr) ev.push(`APR after promo: ${apr}%`);
+    if (c.deferred) ev.push('Deferred-interest promo (marked in Setup)');
+    const coverFromCash = cash - avgOutflow >= a.remaining && avgOutflow > 0;
+    let body = `${fmt(a.remaining)} left with ${plural(a.monthsLeft,'month')} to go — pay ${fmt(Math.ceil(a.monthlyNeeded))}/month to clear it by ${a.endLabel}.`;
+    if (pace.months && shortfall > 0) body += ` At your recent pace (${money0(perMonth)}/mo) about ${money0(shortfall)} would still be owed when the promo ends${apr ? `, costing roughly ${money0(shortfall * apr / 100)}/yr in interest at ${apr}%` : ''}.`;
+    else if (pace.months) body += ` At your recent pace you'll clear it in time.`;
+    if (c.deferred) body += ` Because this is deferred interest, missing the deadline by any amount can bring back interest on the full original ${fmt(a.startBal)}.`;
+    if (coverFromCash) body += ` Your cash (${money0(cash)}) could clear it today and still leave a month of expenses.`;
+    if (!apr) body += ` Add the card's APR in Setup to see the interest at stake.`;
+    const behind = pace.months && shortfall > 0;
+    add({ id:'apr-'+c.id, priority: a.monthsLeft <= 2 || (c.deferred && behind) ? 97 : behind ? 85 : a.monthsLeft <= 5 ? 60 : 30,
+      icon: behind || a.monthsLeft <= 2 ? '🔴' : a.monthsLeft <= 5 ? '🟡' : '🟢', cat:'Debt',
+      title: behind ? `${c.name}: behind pace on 0% payoff` : `${c.name}: ${fmt(a.remaining)} to clear by ${a.endLabel}`,
+      body, evidence: ev, savings: behind && apr ? shortfall * apr / 100 : 0 });
+  }
+
+  // ── 3. Cash runway and idle cash ───────────────────────────
+  if (avgOutflow > 0 && cash > 0) {
+    const runway = cash / avgOutflow;
+    if (runway < 1) add({ id:'runway', priority:88, icon:'🔴', cat:'Cash',
+      title: `Cash covers ${runway.toFixed(1)} months of spending`,
+      body: `Cash on hand (${money0(cash)}) is less than one month of your card statements and bills (${money0(avgOutflow)}/mo). Hold off on extra investing and non-essential spending until it's above one month.`,
+      evidence: [`Cash this cycle: ${money0(cash)}`, outflowBasis] });
+    else if (runway < 3) add({ id:'runway', priority:45, icon:'🟡', cat:'Cash',
+      title: `Emergency cushion: ${runway.toFixed(1)} months`,
+      body: `Cash (${money0(cash)}) covers ${runway.toFixed(1)} months of spending (${money0(avgOutflow)}/mo). A 3-month cushion is ${money0(avgOutflow*3)} — ${money0(avgOutflow*3 - cash)} more.`,
+      evidence: [`Cash this cycle: ${money0(cash)}`, outflowBasis] });
+  }
+  if (avgOutflow > 0 && checkingAccts.length && savingsAccts.length) {
+    const keep = avgOutflow * INS.BUFFER_MONTHS;
+    const excess = checking - keep;
+    if (excess >= 1000) {
+      const best = savingsAccts.map(a => ({ a, apy: pct(a.apy) })).sort((x,y) => (y.apy||0) - (x.apy||0))[0];
+      const chkApy = Math.max(0, ...checkingAccts.map(a => pct(a.apy) || 0));
+      const gain = best.apy ? excess * (best.apy - chkApy) / 100 : 0;
+      add({ id:'idle', priority: gain >= 100 ? 58 : 38, icon:'💰', cat:'Cash',
+        title: gain ? `Move ${money0(excess)} to ${best.a.name} — about ${money0(gain)}/yr` : `${money0(excess)} sitting in checking above your buffer`,
+        body: `Checking holds ${money0(checking)}; ${INS.BUFFER_MONTHS} months of spending is ${money0(keep)}. The extra ${money0(excess)} ` +
+          (gain ? `would earn about ${money0(gain)}/yr more in ${best.a.name} (${best.apy}% APY${chkApy ? ` vs ${chkApy}% in checking` : ''}).` :
+                  `could earn interest in savings — every 1% APY is ${money0(excess/100)}/yr. Add APYs in Setup → Cash accounts for the exact figure.`),
+        evidence: [`Checking balance: ${money0(checking)}`, outflowBasis, `Buffer kept: ${INS.BUFFER_MONTHS} × ${money0(avgOutflow)} = ${money0(keep)}`, ...(best.apy ? [`${best.a.name} APY: ${best.apy}%`] : [])],
+        savings: gain });
+    }
+  }
+
+  // ── 4. Spending and bill spikes ────────────────────────────
+  const recent = H.keys.filter(k => k < curMk && H.months[k].cards > 0);
+  if (recent.length >= 4) {
+    const last = recent[recent.length-1], prior = recent.slice(-5, -1);
+    const avg = prior.reduce((t,k) => t + H.months[k].cards, 0) / prior.length;
+    const lastAmt = H.months[last].cards;
+    if (avg > 0 && lastAmt > avg * (1 + INS.SPIKE_PCT) && lastAmt - avg > 200) {
+      const deltas = st.setup.cards.map(c => {
+        const pAvg = prior.reduce((t,k) => t + (H.months[k].perCard[c.id] || 0), 0) / prior.length;
+        return { c, delta: (H.months[last].perCard[c.id] || 0) - pAvg };
+      }).filter(x => x.delta > 0).sort((a,b) => b.delta - a.delta).slice(0,2);
+      add({ id:'spend-spike', priority:55, icon:'📈', cat:'Spending',
+        title: `${monthLabelOf(last)} card spending ${Math.round((lastAmt/avg-1)*100)}% above normal`,
+        body: `Statements totalled ${money0(lastAmt)} vs a ${money0(avg)} average for the prior ${plural(prior.length,'month')}.` +
+          (deltas.length ? ` Biggest increases: ${deltas.map(x => `${x.c.name} +${money0(x.delta)}`).join(', ')}.` : ''),
+        evidence: [`${monthLabelOf(last)}: ${money0(lastAmt)}`, ...prior.map(k => `${monthLabelOf(k)}: ${money0(H.months[k].cards)}`)] });
+    }
+  }
+  for (const b of st.setup.bills) {
+    if (b.freq && b.freq !== 'Monthly') continue;
+    const hist = H.keys.filter(k => H.months[k].perBill[b.id]).map(k => ({ k, v: H.months[k].perBill[b.id] }));
+    if (hist.length < 4) continue;
+    const last = hist[hist.length-1], prior = hist.slice(-5, -1);
+    const avg = prior.reduce((t,x) => t + x.v, 0) / prior.length;
+    if (last.v > avg * (1 + INS.SPIKE_PCT) && last.v - avg >= INS.BILL_SPIKE_MIN) add({ id:'bill-'+b.id, priority:42, icon:'🧾', cat:'Bills',
+      title: `${b.name} up ${Math.round((last.v/avg-1)*100)}% — ${money0(last.v)}`,
+      body: `${b.name} was ${fmtC(last.v)} in ${monthLabelOf(last.k)} vs a ${fmtC(avg)} average over the prior ${plural(prior.length,'month')}. Check the bill for a rate change, a promo that ended, or usage.`,
+      evidence: hist.slice(-5).map(x => `${monthLabelOf(x.k)}: ${fmtC(x.v)}`) });
+  }
+
+  // ── 5. Subscriptions ───────────────────────────────────────
+  const subs = (st.subs || []);
+  const flagged = subs.filter(s => s.action === 'cancel').map(s => ({ s, n: subNext(s) }));
+  if (flagged.length) {
+    flagged.sort((a,b) => (a.n.days ?? 9e9) - (b.n.days ?? 9e9));
+    const first = flagged[0];
+    const total = flagged.reduce((t,x) => t + subYearly(x.s), 0);
+    const passed = flagged.filter(x => x.n.passed);
+    add({ id:'subs-cancel', priority: passed.length ? 95 : (first.n.days ?? 99) <= 7 ? 90 : (first.n.days ?? 99) <= SUB_SOON_DAYS ? 72 : 40,
+      icon: passed.length || (first.n.days ?? 99) <= 7 ? '🔴' : '✂️', cat:'Subscriptions',
+      title: passed.length ? `Check whether ${passed[0].s.name} renewed` : `Cancel ${plural(flagged.length,'subscription')} — saves ${money0(total)}/yr`,
+      body: flagged.map(({s,n}) => `${s.name} ${fmtC(s.amount)}/${s.freq === 'Yearly' ? 'yr' : 'mo'}${n.date ? (n.passed ? ` — renewal date ${fmtShortDate(n.date)} has passed, look for the charge${s.card ? ' on ' + subCardName(s) : ''} and ask for a refund if it renewed` : ` — renews ${fmtShortDate(n.date)} (${whenText(n)})`) : ' — no renewal date set'}`).join('; ') + '.',
+      evidence: flagged.map(({s}) => `${s.name}: ${fmtC(s.amount)} ${s.freq} = ${fmtC(subYearly(s))}/yr`), savings: total });
+  }
+  const live = subs.filter(s => s.action === 'keep');
+  const bigYearly = live.map(s => ({ s, n: subNext(s) })).filter(x => x.s.freq === 'Yearly' && subYearly(x.s) >= 50 && x.n.days != null && x.n.days <= 30);
+  if (bigYearly.length) add({ id:'subs-yearly', priority:62, icon:'🔁', cat:'Subscriptions',
+    title: `${plural(bigYearly.length,'yearly renewal')} in the next 30 days — ${money0(bigYearly.reduce((t,x)=>t+subYearly(x.s),0))}`,
+    body: bigYearly.map(({s,n}) => `${s.name} ${fmtC(s.amount)} on ${fmtShortDate(n.date)} (${subCardName(s)})`).join('; ') + `. Decide now whether to keep ${bigYearly.length === 1 ? 'it' : 'them'} — after the charge, refunds are harder.`,
+    evidence: bigYearly.map(({s,n}) => `${s.name}: ${s.freq}, next renewal ${ymd(n.date)}`) });
+  const byCat = {};
+  live.forEach(s => { (byCat[s.cat || 'Other'] = byCat[s.cat || 'Other'] || []).push(s); });
+  for (const [cat, list] of Object.entries(byCat)) {
+    if (list.length < 3 || cat === 'Other') continue;
+    const monthly = list.reduce((t,s) => t + subMonthly(s), 0);
+    add({ id:'subs-overlap-'+cat, priority:36, icon:'🧩', cat:'Subscriptions',
+      title: `${list.length} ${cat} subscriptions — ${money0(monthly)}/mo`,
+      body: `${list.map(s => `${s.name} (${fmtC(subMonthly(s))}/mo)`).join(', ')}. Keeping one or two and rotating the rest month to month would save up to ${money0((monthly - Math.max(...list.map(subMonthly))) * 12)}/yr.`,
+      evidence: list.map(s => `${s.name}: ${fmtC(s.amount)} ${s.freq}`), savings: 0 });
+  }
+  const subBillDupes = st.setup.bills.filter(b => b.cat === 'Subscription' && subs.some(s => s.name.trim().toLowerCase() === b.name.trim().toLowerCase()));
+  if (subBillDupes.length) add({ id:'subs-dupe', priority:34, icon:'⚠️', cat:'Data',
+    title: `${plural(subBillDupes.length,'subscription')} counted twice`,
+    body: `${subBillDupes.map(b => b.name).join(', ')} ${subBillDupes.length === 1 ? 'is' : 'are'} in both Bills and Subscriptions, so totals count ${subBillDupes.length === 1 ? 'it' : 'them'} twice. Remove ${subBillDupes.length === 1 ? 'it' : 'them'} from Bills in Setup.`,
+    evidence: subBillDupes.map(b => `Bill "${b.name}" (Subscription) matches a subscription`) });
+
+  // ── 6. Cards: annual fees on idle cards, dormant cards, utilization ──
+  const trackedMonths = H.keys.length;
+  for (const c of st.setup.cards) {
+    const fee = pd(c.fee);
+    const { active, tracked } = cardActiveMonths(c.id);
+    const recentKeys = H.keys.slice(-6);
+    const activeRecent = recentKeys.filter(k => active.has(k)).length;
+    if (fee > 0 && recentKeys.length >= 3 && activeRecent === 0) add({ id:'fee-'+c.id, priority:68, icon:'✂️', cat:'Cards',
+      title: `${c.name}: ${money0(fee)} annual fee, no use in ${plural(recentKeys.length,'month')}`,
+      body: `No statements, balance changes or payments recorded on ${c.name} since ${monthLabelOf(recentKeys[0])}. Before the next fee posts, ask for a retention offer or a no-fee product change; cancel if neither is available (move any points first).`,
+      evidence: [`Annual fee (Setup): ${money0(fee)}`, `Months checked: ${recentKeys.map(monthLabelOf).join(', ')}`], savings: fee });
+    else if (!fee && tracked.size >= INS.DORMANT_MONTHS && recentKeys.length >= INS.DORMANT_MONTHS && recentKeys.slice(-INS.DORMANT_MONTHS).every(k => !active.has(k))) add({ id:'dormant-'+c.id, priority:33, icon:'💤', cat:'Cards',
+      title: `${c.name} inactive for ${INS.DORMANT_MONTHS}+ months`,
+      body: `Issuers often close cards with no activity, which lowers your available credit and can shorten credit history. Put one small recurring charge on it, or close it on your terms if you don't need it.`,
+      evidence: [`No activity recorded: ${recentKeys.slice(-INS.DORMANT_MONTHS).map(monthLabelOf).join(', ')}`] });
+  }
+  const limited = st.setup.cards.filter(c => pd(c.limit) > 0);
+  if (limited.length) {
+    const used = limited.reduce((t,c) => t + pd(cd.cards?.[c.id]?.curr), 0);
+    const lim = limited.reduce((t,c) => t + pd(c.limit), 0);
+    const util = used / lim;
+    const hot = limited.map(c => ({ c, u: pd(cd.cards?.[c.id]?.curr) / pd(c.limit) })).filter(x => x.u >= 0.5).sort((a,b) => b.u - a.u);
+    if (util >= 0.3 || hot.length) add({ id:'util', priority: util >= 0.5 ? 64 : 44, icon:'📊', cat:'Credit',
+      title: `Credit utilization ${Math.round(util*100)}%${hot.length ? ` — ${hot[0].c.name} at ${Math.round(hot[0].u*100)}%` : ''}`,
+      body: `Balances of ${money0(used)} on ${money0(lim)} of limits (${plural(limited.length,'card')} with limits entered). Paying balances down before the statement closes keeps reported utilization under 30%, which helps your credit score.`,
+      evidence: [`Current balances: ${money0(used)}`, `Limits entered: ${money0(lim)}`, ...hot.map(x => `${x.c.name}: ${Math.round(x.u*100)}% used`)] });
+  }
+
+  // ── 7. Net worth trend ─────────────────────────────────────
+  const nwKeys = H.keys.filter(k => H.months[k].netWorth != null);
+  if (nwKeys.length >= 4) {
+    const last = nwKeys[nwKeys.length-1], base = nwKeys[Math.max(0, nwKeys.length-4)];
+    const delta = H.months[last].netWorth - H.months[base].netWorth;
+    if (Math.abs(delta) >= 500) add({ id:'networth', priority: delta < 0 ? 50 : 18, icon: delta < 0 ? '📉' : '📈', cat:'Trend',
+      title: `Net worth ${delta < 0 ? 'down' : 'up'} ${money0(Math.abs(delta))} since ${monthLabelOf(base)}`,
+      body: `${money0(H.months[base].netWorth)} → ${money0(H.months[last].netWorth)} (cash + investments − card balances).` +
+        (delta < 0 ? ` Card balances moved ${money0(H.months[base].owed)} → ${money0(H.months[last].owed)}, cash ${money0(H.months[base].cash)} → ${money0(H.months[last].cash)}.` : ''),
+      evidence: [base, last].map(k => `${monthLabelOf(k)}: cash ${money0(H.months[k].cash)}, investments ${money0(H.months[k].invest)}, card balances ${money0(H.months[k].owed)}`) });
+  }
+
+  // ── 8. Data gaps that block better insights ────────────────
+  const gaps = [];
+  if (!st.setup.cards.some(c => pct(c.apr))) gaps.push('card APRs (interest at stake)');
+  if (savingsAccts.length && !savingsAccts.some(a => pct(a.apy))) gaps.push('savings APYs (interest you could earn)');
+  if (!st.setup.cards.some(c => pd(c.limit))) gaps.push('credit limits (utilization)');
+  if (!st.setup.cards.some(c => c.fee !== undefined && c.fee !== '')) gaps.push('annual fees (cards worth closing)');
+  const noBal = st.setup.cash.filter(a => !cd.cash?.[a.id]?.balance);
+  if (noBal.length) gaps.push(`this cycle's balance for ${noBal.map(a => a.name).join(', ')}`);
+  if (pastMonths.length < 2) gaps.push('at least 2 months of statements & bills (spending averages)');
+  if (gaps.length) add({ id:'gaps', priority:12, icon:'🧩', cat:'Data',
+    title: 'Add a few details for sharper insights',
+    body: `Missing: ${gaps.join('; ')}. Fill these in Setup and the matching insights turn on automatically.`,
+    evidence: [`Insights use only what's entered in Panam — nothing is estimated from outside data.`] });
+
+  return out.sort((a,b) => b.priority - a.priority);
+}
+
+let _insShowAll = false;
+function generateInsights(manual){
+  const outEl = document.getElementById('ai-insights-out'); if (!outEl) return;
+  let list;
+  try { list = computeInsights(); }
+  catch (e) {
+    console.error('insights', e);
+    outEl.innerHTML = `<div class="ins-card"><b>Insights couldn't be computed</b><p class="ins-body">${escH(e.message)}</p></div>`;
+    return;
+  }
+  const savings = list.reduce((t,x) => t + (x.savings || 0), 0);
+  const shown = _insShowAll ? list : list.slice(0, 6);
+  outEl.innerHTML = shown.map(ins => `
+    <div class="ins-card">
+      <div class="ins-head"><span class="ins-icon">${ins.icon}</span>
+        <div><div class="ins-cat">${escH(ins.cat || '')}</div><div class="ins-title">${escH(ins.title)}</div></div></div>
+      <p class="ins-body">${escH(ins.body)}</p>
+      ${ins.savings ? `<div class="ins-save">Potential: ${money0(ins.savings)}/yr</div>` : ''}
+      ${ins.evidence?.length ? `<details class="ins-ev"><summary>Based on</summary><ul>${ins.evidence.map(e => `<li>${escH(e)}</li>`).join('')}</ul></details>` : ''}
+    </div>`).join('') || `<div class="ins-card"><p class="ins-body">Nothing needs attention right now.</p></div>`;
+  const meta = document.getElementById('ins-meta');
+  if (meta) meta.textContent = `${plural(list.length,'insight')}${savings ? ` · ${money0(savings)}/yr potential` : ''} · updated ${new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit', second:'2-digit'})}`;
+  const more = document.getElementById('ins-more');
+  if (more) { more.style.display = list.length > 6 ? '' : 'none'; more.textContent = _insShowAll ? 'Show top 6' : `Show all ${list.length}`; }
+  if (manual) { outEl.classList.remove('ins-flash'); void outEl.offsetWidth; outEl.classList.add('ins-flash'); }
+}
+function toggleInsightsAll(){ _insShowAll = !_insShowAll; generateInsights(); }
 
 function renderAIInsightsBlock(){ generateInsights(); }
 
