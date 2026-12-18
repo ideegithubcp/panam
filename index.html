@@ -3018,16 +3018,16 @@ async function pushLiveData() {
   if (Date.now() < _ghBlockedUntil) { debouncedLivePush(); return; }
   try {
     const payload = buildSharePayload();
+    const liveBody = JSON.stringify({ files: { 'panam-live.json': { content: JSON.stringify(payload) } } });
     const res = await fetch(`${GH_GIST_API}/${st.liveChannelId}`, {
       method: 'PATCH',
+      keepalive: _flushingOnHide && liveBody.length < KEEPALIVE_MAX,
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/vnd.github+json',
         'Authorization': `Bearer ${token}`
       },
-      body: JSON.stringify({
-        files: { 'panam-live.json': { content: JSON.stringify(payload) } }
-      })
+      body: liveBody
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
@@ -3037,8 +3037,17 @@ async function pushLiveData() {
     }
     const el = document.getElementById('live-last-push');
     if (el) el.textContent = 'Pushed ' + new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+    _netFails.live = 0;
     clearSyncError('live');
-  } catch(e) { console.warn('pushLiveData error', e); setSyncError('live', 'Live Share update failed: ' + e.message); }
+  } catch(e) {
+    console.warn('pushLiveData error', e);
+    if (isNetworkError(e)) {
+      const wait = retryLater('live', () => pushLiveData());
+      if (_netFails.live >= 3) setSyncError('live', `Live Share update delayed: couldn't reach GitHub (${e.message}) — retrying in ${Math.round(wait/1000)}s`);
+      return;
+    }
+    setSyncError('live', 'Live Share update failed: ' + e.message);
+  }
 }
 
 const _liveThrottle = makeThrottled(() => pushLiveData(), LIVE_MIN_GAP_MS);
@@ -3637,18 +3646,43 @@ function debouncedCloudBackup() {
   _backupThrottle();
 }
 // Don't lose the last edits when the tab is hidden or closed
+// Safari cancels ordinary fetches when a tab is hidden or the Mac sleeps ("Load failed"),
+// so the hide-time flush uses keepalive requests, and failed syncs retry when the tab returns.
+let _flushingOnHide = false;
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { _liveThrottle.flush(); _backupThrottle.flush(); }
+  if (document.visibilityState === 'hidden') {
+    _flushingOnHide = true;
+    try { _liveThrottle.flush(); _backupThrottle.flush(); } finally { _flushingOnHide = false; }
+  } else if (document.visibilityState === 'visible') {
+    if (_syncErrors.cloud && st.cloudBackup) setTimeout(() => pushCloudBackup(false), 1500);
+    if (_syncErrors.live && st.liveChannelId) setTimeout(() => pushLiveData(), 1500);
+  }
 });
+window.addEventListener('online', () => {
+  if (_syncErrors.cloud && st.cloudBackup) pushCloudBackup(false);
+  if (_syncErrors.live && st.liveChannelId) pushLiveData();
+});
+// fetch() rejects with a TypeError only for network-level failures (offline, cancelled, blocked)
+const isNetworkError = e => e instanceof TypeError || /load failed|failed to fetch|network/i.test(e?.message || '');
+const _netFails = { cloud: 0, live: 0 };
+function retryLater(kind, fn) {
+  _netFails[kind]++;
+  const delay = Math.min(10 * 60 * 1000, 15000 * 2 ** (_netFails[kind] - 1));   // 15s, 30s, 1m … 10m
+  setTimeout(fn, delay);
+  return delay;
+}
+const KEEPALIVE_MAX = 60 * 1024;   // browsers cap keepalive request bodies at 64 KB
 async function pushCloudBackup(interactive) {
   if (!st.cloudBackup || !getGhToken()) return;
   if (!interactive && Date.now() < _ghBlockedUntil) { debouncedCloudBackup(); return; }
   if (interactive) renderBackupStatus('Backing up to GitHub…');
   const files = { [GH_BACKUP_FILE]: { content: JSON.stringify(backupEnvelope()) } };
+  const body = JSON.stringify({ files });
+  const keepalive = _flushingOnHide && body.length < KEEPALIVE_MAX;
   try {
     let id = st.backupGistId;
     if (id) {
-      try { await ghApi(`/gists/${id}`, { method: 'PATCH', body: JSON.stringify({ files }) }); }
+      try { await ghApi(`/gists/${id}`, { method: 'PATCH', body, keepalive }); }
       catch(e) { if (e.status === 404) id = null; else throw e; }
     }
     if (!id) {
@@ -3657,11 +3691,21 @@ async function pushCloudBackup(interactive) {
       st.backupGistId = g.id;
     }
     st.lastCloudBackup = new Date().toISOString();
+    _netFails.cloud = 0;
     clearSyncError('cloud');
     persistQuiet(); updateBackupBtn(); renderBackupStatus();
   } catch(e) {
     console.warn('cloud backup failed', e);
     if (e.rateLimited) debouncedCloudBackup();
+    if (isNetworkError(e)) {
+      // Transient: tab hidden, Mac asleep, Wi-Fi blip. Retry with backoff; only warn if it keeps failing.
+      const wait = retryLater('cloud', () => pushCloudBackup(false));
+      if (_netFails.cloud < 3 && !interactive) return;
+      const msg = `couldn't reach GitHub (${e.message}) — retrying in ${Math.round(wait/1000)}s`;
+      setSyncError('cloud', 'Gist backup delayed: ' + msg);
+      renderBackupStatus('⚠ Gist backup delayed: ' + msg, true);
+      return;
+    }
     setSyncError('cloud', 'Gist backup ' + (e.rateLimited ? 'delayed: ' : 'failed: ') + e.message);
     renderBackupStatus('⚠ Gist backup failed: ' + e.message, true);
   }
