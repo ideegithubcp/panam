@@ -1533,7 +1533,7 @@ function renderSetupCards(){
   list.innerHTML=cards.length
     ? cards.map((c,i)=>`<div class="setup-item" style="flex-wrap:wrap;gap:8px">
         <div class="color-swatch" style="background:${c.color}">${initials(c.name)}</div>
-        <div class="item-meta"><div class="item-name">${c.name}</div><div class="item-sub">${c.type}</div></div>
+        <div class="item-meta"><div class="item-name">${c.name}${c.closed ? ' <span style="font-size:9px;font-weight:700;color:var(--muted);border:1px solid var(--border);border-radius:10px;padding:1px 6px;margin-left:4px">CLOSED</span>' : ''}</div><div class="item-sub">${c.type}</div></div>
         <div style="display:flex;align-items:center;gap:6px;margin-left:auto;flex-shrink:0">
           <label style="font-size:10px;color:var(--muted);white-space:nowrap">0% APR until</label>
           <input type="month" value="${aprEndKey(c.aprEnd)||c.aprEnd||''}" placeholder="YYYY-MM" style="font-size:11px;padding:3px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);width:130px"
@@ -1552,6 +1552,7 @@ function renderSetupCards(){
           <label>APR %<input type="text" value="${escH(c.apr||'')}" placeholder="—" onchange="setSetupField('cards','${c.id}','apr',this.value)"></label>
           <label>Annual fee<input type="text" value="${escH(c.fee??'')}" placeholder="$0" onchange="setSetupField('cards','${c.id}','fee',this.value)"></label>
           <label>Limit<input type="text" value="${escH(c.limit||'')}" placeholder="—" onchange="setSetupField('cards','${c.id}','limit',this.value)"></label>
+          <label title="Closed cards keep their history but are left out of insights"><input type="checkbox" ${c.closed?'checked':''} onchange="setSetupField('cards','${c.id}','closed',this.checked)">Closed</label>
           ${c.aprEnd ? `<label title="Store-card promos often charge all back interest if not paid in full by the deadline"><input type="checkbox" ${c.deferred?'checked':''} onchange="setSetupField('cards','${c.id}','deferred',this.checked)">Deferred interest</label>` : ''}
         </div></div>`).join('')
     : '<div style="padding:14px;text-align:center;color:var(--muted);font-size:12px">No cards yet</div>';
@@ -1562,6 +1563,7 @@ function setSetupField(kind, id, field, val){
   if (typeof val === 'string') val = val.trim();
   if (val === '' || val === false) delete item[field]; else item[field] = val;
   save(); generateInsights();
+  if (field === 'closed') renderSetupCards();
 }
 function setCardApr(id, field, val){
   const c=st.setup.cards.find(x=>x.id===id); if(!c) return;
@@ -2579,6 +2581,8 @@ function computeInsights(){
   const cid = st.activeCycle;
   const cd = (cid && st.cycles[cid]) || {};
   const { cash, stmt, curr, invest, bills } = calcTotals();
+  // Closed cards keep their history (spending trends, net worth) but get no card-level insights
+  const openCards = st.setup.cards.filter(c => !c.closed);
 
   // Monthly outflow: average of complete months with card or bill data (excluding the current month)
   const curMk = ymd(todayMid()).slice(0,7);
@@ -2592,7 +2596,7 @@ function computeInsights(){
 
   // ── 1. Past-due and due-soon payments ──────────────────────
   const dueItems = [];
-  for (const c of st.setup.cards) {
+  for (const c of st.setup.cards) {   // closed cards included: a closed card's balance still has to be paid
     const d = cd.cards?.[c.id]; if (!d || d.status === 'paid' || d.status === 'auto') continue;
     const amt = pd(d.stmt); const due = dueDateFor(cid, d.due);
     if (amt > 0 && due) dueItems.push({ kind:'card', name:c.name, amt, min: pd(d.minDue), due, days: daysFromToday(due), apr: pct(c.apr), promo: !!aprStatus(c)?.remaining });
@@ -2623,7 +2627,7 @@ function computeInsights(){
   }
 
   // ── 2. 0% APR promos: pace vs. deadline ─────────────────────
-  for (const c of st.setup.cards) {
+  for (const c of openCards) {
     const a = aprStatus(c); if (!a || a.remaining <= 0) continue;
     const pace = paidOverMonths(c.id, 6);
     const perMonth = pace.months ? pace.total / Math.max(pace.months, 1) : 0;
@@ -2746,7 +2750,7 @@ function computeInsights(){
 
   // ── 6. Cards: annual fees on idle cards, dormant cards, utilization ──
   const trackedMonths = H.keys.length;
-  for (const c of st.setup.cards) {
+  for (const c of openCards) {
     const fee = pd(c.fee);
     const { active, tracked } = cardActiveMonths(c.id);
     const recentKeys = H.keys.slice(-6);
@@ -2760,7 +2764,7 @@ function computeInsights(){
       body: `Issuers often close cards with no activity, which lowers your available credit and can shorten credit history. Put one small recurring charge on it, or close it on your terms if you don't need it.`,
       evidence: [`No activity recorded: ${recentKeys.slice(-INS.DORMANT_MONTHS).map(monthLabelOf).join(', ')}`] });
   }
-  const limited = st.setup.cards.filter(c => pd(c.limit) > 0);
+  const limited = openCards.filter(c => pd(c.limit) > 0);
   if (limited.length) {
     const used = limited.reduce((t,c) => t + pd(cd.cards?.[c.id]?.curr), 0);
     const lim = limited.reduce((t,c) => t + pd(c.limit), 0);
@@ -2786,10 +2790,10 @@ function computeInsights(){
 
   // ── 8. Data gaps that block better insights ────────────────
   const gaps = [];
-  if (!st.setup.cards.some(c => pct(c.apr))) gaps.push('card APRs (interest at stake)');
+  if (!openCards.some(c => pct(c.apr))) gaps.push('card APRs (interest at stake)');
   if (savingsAccts.length && !savingsAccts.some(a => pct(a.apy))) gaps.push('savings APYs (interest you could earn)');
-  if (!st.setup.cards.some(c => pd(c.limit))) gaps.push('credit limits (utilization)');
-  if (!st.setup.cards.some(c => c.fee !== undefined && c.fee !== '')) gaps.push('annual fees (cards worth closing)');
+  if (!openCards.some(c => pd(c.limit))) gaps.push('credit limits (utilization)');
+  if (!openCards.some(c => c.fee !== undefined && c.fee !== '')) gaps.push('annual fees (cards worth closing)');
   const noBal = st.setup.cash.filter(a => !cd.cash?.[a.id]?.balance);
   if (noBal.length) gaps.push(`this cycle's balance for ${noBal.map(a => a.name).join(', ')}`);
   if (pastMonths.length < 2) gaps.push('at least 2 months of statements & bills (spending averages)');
